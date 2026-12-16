@@ -13,7 +13,7 @@ import {
 } from "@/lib/projects";
 import type { FlyTarget, MapState, MapTheme, PointCollection } from "./MapView";
 import Panel from "./Panel";
-import MapIcon, { FloraLogo } from "./MapIcon";
+import MapIcon from "./MapIcon";
 
 const MapView = dynamic(() => import("./MapView"), { ssr: false });
 const THEME_KEY = "open-carbon-map-theme";
@@ -176,7 +176,10 @@ export default function OpenCarbonMap() {
       <div className="om-mesh" aria-hidden="true"><i /><i /><i /></div>
       <header className="om-header">
         <div className="om-brand">
-          <div className="om-brand-mark"><FloraLogo /></div>
+          <div className="om-brand-mark">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/brand/flora-mark-192.png" alt="Flora Carbon AI" width={32} height={32} />
+          </div>
           <div>
             <h1>Open Carbon Map</h1>
             <p className="om-byline">by Flora Carbon AI</p>

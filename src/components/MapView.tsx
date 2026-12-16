@@ -70,6 +70,46 @@ function boundaryFilter(types: Map<string, ProjectType>): ExpressionSpecificatio
   return ["in", ["get", "project_id"], ["literal", [...types.keys()]]];
 }
 
+/**
+ * Recolour the OpenFreeMap basemap in Flora's palette: turquoise water, soft sage land and
+ * greenery, quiet borders and teal labels, so the project markers read first.
+ */
+const BASEMAP_TINT = {
+  light: {
+    land: "#f5f8f6", water: "#cbe7e3", waterLine: "#a9d6cf", green: "#e2efe4", ice: "#fbfcfc", built: "#edf2ef",
+    border: "#9db9b3", waterLabel: "#3f8a80", countryLabel: "#2f5553", label: "#6b8783", halo: "#f5f8f6",
+  },
+  dark: {
+    land: "#0f1e1e", water: "#0a2d2e", waterLine: "#124042", green: "#132a22", ice: "#172727", built: "#142424",
+    border: "#355754", waterLabel: "#5fb3a6", countryLabel: "#a9c7c1", label: "#7f9e99", halo: "#0f1e1e",
+  },
+};
+
+function tintBasemap(map: MLMap, dark: boolean) {
+  const c = BASEMAP_TINT[dark ? "dark" : "light"];
+  const set = (id: string, prop: Parameters<MLMap["setPaintProperty"]>[1], value: string) => {
+    try { map.setPaintProperty(id, prop, value); } catch { /* layer may not take this property */ }
+  };
+  for (const layer of map.getStyle().layers ?? []) {
+    const { id, type } = layer;
+    if (type === "background") set(id, "background-color", c.land);
+    else if (type === "fill") {
+      if (/water/.test(id)) set(id, "fill-color", c.water);
+      else if (/park|wood|grass|forest/.test(id)) set(id, "fill-color", c.green);
+      else if (/ice|glacier/.test(id)) set(id, "fill-color", c.ice);
+      else if (/residential|landuse/.test(id)) set(id, "fill-color", c.built);
+    } else if (type === "line") {
+      if (/waterway/.test(id)) set(id, "line-color", c.waterLine);
+      else if (/boundary/.test(id)) set(id, "line-color", c.border);
+    } else if (type === "symbol") {
+      if (/water/.test(id)) set(id, "text-color", c.waterLabel);
+      else if (/country/.test(id)) set(id, "text-color", c.countryLabel);
+      else if (/label|place|name/.test(id)) set(id, "text-color", c.label);
+      set(id, "text-halo-color", c.halo);
+    }
+  }
+}
+
 function addLayers(map: MLMap, p: Props) {
   const dark = p.theme === "dark";
   if (BOUNDARIES_URL) {
@@ -106,9 +146,9 @@ function addLayers(map: MLMap, p: Props) {
     source: "countries",
     paint: {
       "circle-radius": ["interpolate", ["linear"], ["sqrt", ["get", "count"]], 1, 9, 10, 18, 40, 34],
-      "circle-color": dark ? "#183229" : "#dcefe4",
+      "circle-color": dark ? "#123331" : "#d5efea",
       "circle-opacity": 0.96,
-      "circle-stroke-color": dark ? "#6fd0a0" : "#1b5e3a",
+      "circle-stroke-color": dark ? "#4fcbb8" : "#2a988a",
       "circle-stroke-width": 1.5,
     },
   });
@@ -122,7 +162,7 @@ function addLayers(map: MLMap, p: Props) {
       "text-size": 11,
       "text-allow-overlap": true,
     },
-    paint: { "text-color": dark ? "#e6f1ea" : "#0a2818" },
+    paint: { "text-color": dark ? "#e3f3f0" : "#1d3d3e" },
   });
 
   map.addSource("precise", {
@@ -139,9 +179,9 @@ function addLayers(map: MLMap, p: Props) {
     filter: ["has", "point_count"],
     paint: {
       "circle-radius": ["interpolate", ["linear"], ["get", "point_count"], 2, 11, 50, 20, 200, 28],
-      "circle-color": dark ? "#257755" : "#1b5e3a",
+      "circle-color": "#2a988a",
       "circle-opacity": 0.9,
-      "circle-stroke-color": dark ? "#b7d6c3" : "#ffffff",
+      "circle-stroke-color": dark ? "#b9e3dc" : "#ffffff",
       "circle-stroke-width": 2,
     },
   });
@@ -166,7 +206,7 @@ function addLayers(map: MLMap, p: Props) {
     paint: {
       "circle-radius": ["interpolate", ["linear"], ["zoom"], 2, 4.5, 10, 7],
       "circle-color": typeColor,
-      "circle-stroke-color": dark ? "#b7d6c3" : "#ffffff",
+      "circle-stroke-color": dark ? "#b9e3dc" : "#ffffff",
       "circle-stroke-width": 1.5,
     },
   });
@@ -178,7 +218,7 @@ function addLayers(map: MLMap, p: Props) {
     paint: {
       "circle-radius": 12,
       "circle-color": "rgba(0,0,0,0)",
-      "circle-stroke-color": dark ? "#f9ffee" : "#0a2818",
+      "circle-stroke-color": dark ? "#f2fbf9" : "#1d3d3e",
       "circle-stroke-width": 2,
     },
   });
@@ -249,6 +289,7 @@ export default function MapView(props: Props) {
       if (failed) return;
       window.clearTimeout(timer);
       try {
+        tintBasemap(map, latest.current.theme === "dark");
         addLayers(map, latest.current);
         ready.current = true;
         latest.current.onStatus("ready");
