@@ -17,6 +17,10 @@ import MapIcon from "./MapIcon";
 
 const MapView = dynamic(() => import("./MapView"), { ssr: false });
 const THEME_KEY = "open-carbon-map-theme";
+const EXTERNAL_REGISTRIES = [
+  { name: "Plan Vivo", url: "https://www.planvivo.org/buy-credits/pv-climate-registry", directory: "PV Climate Registry" },
+  { name: "International Carbon Registry (ICR)", url: "https://www.carbonregistry.com/explore", directory: "ICR explorer" },
+] as const;
 
 function Sources({ innerRef, date }: { innerRef: React.RefObject<HTMLDialogElement | null>; date?: string }) {
   return (
@@ -32,6 +36,22 @@ function Sources({ innerRef, date }: { innerRef: React.RefObject<HTMLDialogEleme
         <li><a href="https://www.naturalearthdata.com/" target="_blank" rel="noreferrer">Natural Earth</a> · Public domain <span className="block">Country aggregate anchors.</span></li>
         <li><a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a> (ODbL)</li>
       </ul>
+      <section aria-labelledby="registry-directory" className="mt-5 border-t border-[var(--line)] pt-4">
+        <h3 id="registry-directory" className="font-bold text-[var(--text)]">Additional registries</h3>
+        <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">
+          These directories are not part of the map dataset. Their records do not appear in search, filters or project counts.
+        </p>
+        <ul className="om-card om-row-list mt-3">
+          {EXTERNAL_REGISTRIES.map(({ name, url, directory }) => (
+            <li key={name} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-3 py-2.5 text-sm">
+              <span className="font-semibold text-[var(--text)]">{name}</span>
+              <a href={url} target="_blank" rel="noopener noreferrer" className="shrink-0 text-xs">
+                <span>{directory}</span> <span aria-hidden="true">↗</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
     </dialog>
   );
 }
