@@ -30,12 +30,11 @@ Open Carbon Map puts them in one place. It's free, it's open source, and it only
 
 ## At a glance
 
-| | |
-| --- | --- |
-| **11,659** project records | from Verra, Gold Standard, Climate Action Reserve, ACR, Cercarbono, Isometric and ART TREES |
-| **532** mapped boundaries | real project polygons, not just pins |
-| **15** project types | the same categories as Flora's Carbon Intel directory |
-| **1** click to the source | every project links to its registry page and documents |
+| 11,659 | 532 | 7 | 15 |
+| :---: | :---: | :---: | :---: |
+| project records | mapped boundaries | registries | project types |
+
+Records come from Verra, Gold Standard, Climate Action Reserve, ACR, Cercarbono, Isometric and ART TREES. Mapped projects show their real boundary polygon, not just a pin, and every project links to its registry page and documents. Project types match Flora's Carbon Intel directory.
 
 ## Features
 
