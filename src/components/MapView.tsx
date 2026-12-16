@@ -286,5 +286,10 @@ export default function MapView(props: Props) {
     map.flyTo({ center: props.flyTo.center, zoom: props.flyTo.zoom, essential: true, duration: 1200 });
   }, [props.flyTo]);
 
-  return <div ref={el} className="absolute inset-0" />;
+  // MapLibre styles its container position: relative, so the sizing lives on a wrapper.
+  return (
+    <div className="absolute inset-0">
+      <div ref={el} className="h-full w-full" />
+    </div>
+  );
 }
