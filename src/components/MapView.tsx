@@ -106,9 +106,9 @@ function addLayers(map: MLMap, p: Props) {
     source: "countries",
     paint: {
       "circle-radius": ["interpolate", ["linear"], ["sqrt", ["get", "count"]], 1, 9, 10, 18, 40, 34],
-      "circle-color": dark ? "#183229" : "#edf7ef",
+      "circle-color": dark ? "#183229" : "#dcefe4",
       "circle-opacity": 0.96,
-      "circle-stroke-color": dark ? "#77ad92" : "#47775d",
+      "circle-stroke-color": dark ? "#6fd0a0" : "#1b5e3a",
       "circle-stroke-width": 1.5,
     },
   });
@@ -122,7 +122,7 @@ function addLayers(map: MLMap, p: Props) {
       "text-size": 11,
       "text-allow-overlap": true,
     },
-    paint: { "text-color": dark ? "#e6f1ea" : "#163f2a" },
+    paint: { "text-color": dark ? "#e6f1ea" : "#0a2818" },
   });
 
   map.addSource("precise", {

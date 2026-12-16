@@ -13,7 +13,7 @@ import {
 } from "@/lib/projects";
 import type { FlyTarget, MapState, MapTheme, PointCollection } from "./MapView";
 import Panel from "./Panel";
-import MapIcon from "./MapIcon";
+import MapIcon, { FloraLogo } from "./MapIcon";
 
 const MapView = dynamic(() => import("./MapView"), { ssr: false });
 const THEME_KEY = "open-carbon-map-theme";
@@ -26,8 +26,8 @@ function Sources({ innerRef, date }: { innerRef: React.RefObject<HTMLDialogEleme
   return (
     <dialog ref={innerRef} className="om-sources" aria-labelledby="sources-title">
       <div className="mb-4 flex items-center justify-between gap-3">
-        <h2 id="sources-title" className="text-lg font-bold text-[var(--text)]">Data &amp; sources</h2>
-        <form method="dialog"><button className="om-header-button">Close</button></form>
+        <h2 id="sources-title" className="text-xl font-semibold tracking-tight text-[var(--text)]">Data &amp; sources</h2>
+        <form method="dialog"><button className="om-header-button om-btn-ink">Close</button></form>
       </div>
       <p className="mb-4 text-sm leading-relaxed">Country counts show where records are registered by country, not a project location or footprint. Records without a placement are still searchable.</p>
       <ul className="space-y-3 border-t border-[var(--line)] pt-4 text-sm leading-relaxed">
@@ -41,7 +41,7 @@ function Sources({ innerRef, date }: { innerRef: React.RefObject<HTMLDialogEleme
         <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">
           These directories are not part of the map dataset. Their records do not appear in search, filters or project counts.
         </p>
-        <ul className="om-card om-row-list mt-3">
+        <ul className="om-row-list mt-3 rounded-[18px] bg-[var(--surface)] p-1">
           {EXTERNAL_REGISTRIES.map(({ name, url, directory }) => (
             <li key={name} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-3 py-2.5 text-sm">
               <span className="font-semibold text-[var(--text)]">{name}</span>
@@ -173,19 +173,20 @@ export default function OpenCarbonMap() {
 
   return (
     <main className="om-root">
+      <div className="om-mesh" aria-hidden="true"><i /><i /><i /></div>
       <header className="om-header">
         <div className="om-brand">
-          <div className="om-brand-mark"><MapIcon kind="brand" /></div>
+          <div className="om-brand-mark"><FloraLogo /></div>
           <div>
             <h1>Open Carbon Map</h1>
-            <p className="om-byline">Flora Carbon AI</p>
+            <p className="om-byline">by Flora Carbon AI</p>
           </div>
         </div>
         <div className="om-header-tools">
           <button className="om-header-button" aria-label="Data and sources" onClick={() => sources.current?.showModal()}>
             <MapIcon kind="sources" /><span>Data &amp; sources</span>
           </button>
-          <button className="om-header-button" aria-label={themeLabel} title={themeLabel} onClick={toggleTheme}>
+          <button className="om-header-button om-btn-ink" aria-label={themeLabel} title={themeLabel} onClick={toggleTheme}>
             <MapIcon kind="theme" /><span>{theme === "dark" ? "White" : "Dark"}</span>
           </button>
         </div>
@@ -219,18 +220,18 @@ export default function OpenCarbonMap() {
               onPickCountry={openCountry}
             />
           )}
-          {mapState === "loading" && <p role="status" className="om-map-overlay"><span className="om-card px-3 py-2 text-xs">Loading map layers…</span></p>}
+          {mapState === "loading" && <p role="status" className="om-map-overlay"><span className="om-glass rounded-full px-4 py-2 text-xs font-semibold">Loading map layers…</span></p>}
           {mapState === "ready" && (
             <>
               <div className="om-map-overlay">
                 <button
-                  className="om-header-button om-card pointer-events-auto"
+                  className="om-header-button pointer-events-auto"
                   onClick={() => setFlyTo({ center: [20, 12], zoom: 1.55, key: ++targetKey.current })}
                   aria-label="Reset map extent"
                   title="Reset map extent"
                 ><MapIcon kind="frame" /><span>World view</span></button>
               </div>
-              <div className="om-legend om-card" aria-label="Map legend">
+              <div className="om-legend om-glass" aria-label="Map legend">
                 <span><i /> Mapped projects</span>
                 <span><i className="om-aggregate" /> Country totals, not locations</span>
                 {unplaced > 0 && (
@@ -244,12 +245,12 @@ export default function OpenCarbonMap() {
               <div className="om-map-grid" aria-hidden="true" />
               <div className="om-fallback om-card">
                 <div className="om-overline mb-1">Map unavailable</div>
-                <h2 className="font-bold">Explore project records</h2>
+                <h2 className="om-section-title">Explore project records</h2>
                 <p role="status" className="mt-1 text-xs leading-relaxed text-[var(--text-2)]">
                   The interactive map couldn’t load. Search and filters still work{data ? ` across ${fmt(data.metadata.projects)} records` : ""}.
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <button className="om-header-button" onClick={showRecords}>Browse records</button>
+                  <button className="om-header-button om-btn-ink" onClick={showRecords}>Browse records</button>
                   <button className="om-header-button" onClick={() => { retryMap(n => n + 1); setMapState("loading"); }}>Retry map</button>
                 </div>
               </div>

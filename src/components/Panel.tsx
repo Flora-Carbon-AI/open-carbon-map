@@ -79,7 +79,7 @@ function ProjectList({ items, onOpen }: { items: ProjectFeature[]; onOpen: (id: 
       {items.length > shown && (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-3">
           <p className="text-xs text-[var(--muted)]">Showing {fmt(shown)} of {fmt(items.length)}</p>
-          <button className="om-header-button" onClick={() => setShown(n => n + PAGE_SIZE)}>Show more</button>
+          <button className="om-header-button h-[34px]" onClick={() => setShown(n => n + PAGE_SIZE)}>Show more</button>
         </div>
       )}
     </>
@@ -88,17 +88,17 @@ function ProjectList({ items, onOpen }: { items: ProjectFeature[]; onOpen: (id: 
 
 function BackButton({ onClick, label = "All projects" }: { onClick: () => void; label?: string }) {
   return (
-    <button onClick={onClick} className="mb-3 text-sm font-medium text-[var(--accent)] hover:underline">
-      ← {label}
+    <button onClick={onClick} className="om-header-button om-btn-ghost mb-3 -ml-2">
+      <span aria-hidden="true">←</span> {label}
     </button>
   );
 }
 
 function Field({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div>
-      <dt className="text-[11px] font-medium uppercase tracking-wide text-[var(--muted)]">{label}</dt>
-      <dd className="mt-0.5 text-sm text-[var(--text)]">{value || "–"}</dd>
+    <div className="om-field">
+      <dt>{label}</dt>
+      <dd>{value || "–"}</dd>
     </div>
   );
 }
@@ -108,15 +108,15 @@ function ProjectDetail({ f, onBack, backLabel }: { f: ProjectFeature; onBack: ()
   return (
     <div>
       <BackButton onClick={onBack} label={backLabel} />
-      <div className="mb-1 flex items-center gap-2 text-xs font-medium text-[var(--text-2)]">
-        <Dot type={p.type} />
+      <span className="om-type-pill mb-2">
+        <Dot type={p.type} size={8} />
         {TYPE_LABEL[p.type]}
-      </div>
-      <h2 className="text-lg font-semibold leading-snug">{p.name}</h2>
+      </span>
+      <h2 className="text-xl font-semibold leading-snug tracking-tight">{p.name}</h2>
       <p className="mt-1 text-sm text-[var(--muted)]">
         {p.registry} · {p.id}
       </p>
-      <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3">
+      <dl className="om-field-grid mt-4">
         <Field label="Country" value={p.country} />
         <Field label="Status" value={p.status ? p.status[0].toUpperCase() + p.status.slice(1) : null} />
         <Field label="Credits issued" value={fmt(p.issued)} />
@@ -127,7 +127,7 @@ function ProjectDetail({ f, onBack, backLabel }: { f: ProjectFeature; onBack: ()
           <Field label="Registry type" value={p.source_type} />
         </div>
       </dl>
-      <p className="mt-4 rounded-lg bg-[var(--surface)] px-3 py-2 text-xs leading-relaxed text-[var(--text-2)]">
+      <p className="om-note mt-3">
         {PRECISION_LABEL[p.precision]}
       </p>
       {p.url && (
@@ -135,9 +135,9 @@ function ProjectDetail({ f, onBack, backLabel }: { f: ProjectFeature; onBack: ()
           href={p.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="mt-4 inline-flex items-center rounded-[var(--radius-control)] border border-[var(--line-strong)] px-3 py-2 text-sm font-medium hover:bg-[var(--surface)]"
+          className="om-header-button om-btn-ink mt-4"
         >
-          Open on {p.registry} ↗
+          Open on {p.registry} <span aria-hidden="true">↗</span>
         </a>
       )}
     </div>
@@ -223,7 +223,7 @@ export default function Panel(props: Props) {
     body = (
       <div>
         <BackButton onClick={() => setView({ kind: "browse" })} />
-        <h2 className="text-lg font-semibold">{view.country}</h2>
+        <h2 className="text-xl font-semibold tracking-tight">{view.country}</h2>
         <p className="mb-3 mt-1 text-sm text-[var(--muted)]">
           {fmt(inCountry.length)} projects match your filters, most credits issued first.
         </p>
@@ -233,7 +233,7 @@ export default function Panel(props: Props) {
   } else if (showingRecords) {
     body = (
       <section aria-label="Project records">
-        <h2 className="om-overline mb-2">{fmt(visible.length)} matching records</h2>
+        <h2 className="om-overline mb-2 px-1">{fmt(visible.length)} matching records</h2>
         <ProjectList key={listKey} items={visible} onOpen={openProject} />
       </section>
     );
@@ -242,9 +242,9 @@ export default function Panel(props: Props) {
       <div className="space-y-5">
             <section>
               <div className="mb-2 flex items-baseline justify-between">
-                <h3 className="om-overline">Project type</h3>
+                <h3 className="om-section-title">Project type</h3>
                 {filters.types.size < PROJECT_TYPES.length && (
-                  <button onClick={allTypes} className="text-xs font-medium text-[var(--accent)] hover:underline">
+                  <button onClick={allTypes} className="om-header-button om-btn-ghost h-7 px-2.5 text-xs">
                     Show all
                   </button>
                 )}
@@ -257,18 +257,18 @@ export default function Panel(props: Props) {
                       <button
                         onClick={() => toggleType(t)}
                         aria-pressed={on}
-                        className={`flex flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[13px] hover:bg-[var(--surface)] ${on ? "text-[var(--text)]" : "text-[var(--muted)] line-through decoration-[var(--line-strong)]"}`}
+                        className={`om-type-row ${on ? "text-[var(--text)]" : "text-[var(--muted)] line-through decoration-[var(--line-strong)]"}`}
                       >
                         <span className={on ? "" : "opacity-30"}>
                           <Dot type={t} />
                         </span>
                         <span className="flex-1">{TYPE_LABEL[t]}</span>
-                        <span className="tabular-nums text-xs text-[var(--muted)]">{fmt(typeCounts[t])}</span>
+                        <span className="om-count-chip">{fmt(typeCounts[t])}</span>
                       </button>
                       <button
                         onClick={() => onlyType(t)}
                         aria-label={`Only ${TYPE_LABEL[t]}`}
-                        className="ml-1 rounded px-1.5 py-2 text-[11px] text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--accent)]"
+                        className="om-only"
                       >
                         only
                       </button>
@@ -279,8 +279,8 @@ export default function Panel(props: Props) {
             </section>
 
             <section>
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Registry</h3>
-              <div className="flex flex-wrap gap-1.5">
+              <h3 className="om-section-title mb-2.5">Registry</h3>
+              <div className="flex flex-wrap gap-2">
                 {registries.map(([r, n]) => {
                   const on = filters.registries.has(r);
                   return (
@@ -288,9 +288,9 @@ export default function Panel(props: Props) {
                       key={r}
                       onClick={() => toggleRegistry(r)}
                       aria-pressed={on}
-                      className={`rounded-[var(--radius-control)] border px-2.5 py-1.5 text-xs ${on ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]" : "border-[var(--line-strong)] text-[var(--muted)]"}`}
+                      className="om-chip"
                     >
-                      {r} <span className="tabular-nums opacity-70">{compact(n)}</span>
+                      {r} <small>{compact(n)}</small>
                     </button>
                   );
                 })}
@@ -302,20 +302,33 @@ export default function Panel(props: Props) {
   }
 
   return (
-    <aside className="om-rail" aria-label="Project explorer">
-      <div className="border-b border-[var(--line)] px-4 py-2.5 md:px-5 md:py-4">
-        <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-          <p className="om-count" aria-live="polite">{data ? fmt(visible.length) : "–"}</p>
-          <p className="text-sm font-semibold text-[var(--text-2)]">project records</p>
+    <aside className="om-rail om-pane" aria-label="Project explorer">
+      <div className="px-4 pt-4 md:px-5 md:pt-5">
+        <div className="om-tiles">
+          <div className="om-tile om-tile-wide om-sky">
+            <div>
+              <p className="om-tile-label">Project records</p>
+              <p className="om-tile-value om-count" aria-live="polite">{data ? fmt(visible.length) : "–"}</p>
+            </div>
+            {data && filtered && <p className="om-tile-label">of {fmt(data.features.length)}</p>}
+          </div>
+          <div className="om-tile om-mint max-md:hidden">
+            <p className="om-tile-label">Mapped</p>
+            <p className="om-tile-value">{data ? fmt(counts.derived_boundary) : "–"}</p>
+          </div>
+          <div className="om-tile om-lemon max-md:hidden">
+            <p className="om-tile-label">Country only</p>
+            <p className="om-tile-value">{data ? fmt(counts.country_only) : "–"}</p>
+          </div>
         </div>
         {data && (
-          <p className="mt-1 text-[11px] leading-relaxed text-[var(--muted)]">
-            {fmt(counts.derived_boundary)} mapped <span aria-hidden="true">·</span> {fmt(counts.country_only)} country only <span aria-hidden="true">·</span> {fmt(counts.none)} unplaced
+          <p className="mt-2 px-1 text-[12px] text-[var(--muted)]">
+            <span className="md:hidden">{fmt(counts.derived_boundary)} mapped · {fmt(counts.country_only)} country only · </span>{fmt(counts.none)} not placed on the map, still searchable
           </p>
         )}
       </div>
-      <div className="px-4 pt-2.5 md:px-5 md:pt-3">
-        <label className="om-card flex items-center gap-2 px-2.5 text-[var(--muted)] focus-within:border-[var(--accent)]">
+      <div className="px-4 pt-3 md:px-5">
+        <label className="om-input">
           <MapIcon kind="search" />
           <input
             ref={search}
@@ -330,10 +343,11 @@ export default function Panel(props: Props) {
             placeholder="Search projects or countries"
             className="min-h-9 w-full min-w-0 bg-transparent text-[16px] text-[var(--text)] outline-none placeholder:text-[var(--muted)] focus-visible:outline-none md:text-sm"
           />
-          <kbd className="hidden rounded border border-[var(--line)] px-1.5 font-mono text-[11px] md:block">/</kbd>
+          <kbd className="om-kbd hidden md:block">/</kbd>
         </label>
-        <div className="mt-1.5 flex min-h-9 items-stretch justify-between border-b border-[var(--line)]">
-          <div className="flex" role="group" aria-label="Explorer view">
+        <div className="mt-3 flex items-center justify-between gap-2 border-b border-[var(--line)] pb-3">
+          <div className="om-seg" role="group" aria-label="Explorer view" data-i={showingRecords || view.kind !== "browse" ? 1 : 0}>
+            <span className="om-seg-thumb" aria-hidden="true" />
             <button className="om-tab" aria-pressed={!showingRecords && view.kind === "browse"} onClick={() => {
               setMode("filters");
               setView({ kind: "browse" });
@@ -344,11 +358,11 @@ export default function Panel(props: Props) {
             }}>Records</button>
           </div>
           {data && filtered && (
-            <button className="px-2 text-xs font-semibold text-[var(--accent)] hover:underline" onClick={resetFilters}>Reset filters</button>
+            <button className="om-header-button om-btn-ghost" onClick={resetFilters}>Reset filters</button>
           )}
         </div>
       </div>
-      <div ref={viewport} className="panel-scroll flex-1 overflow-y-auto overscroll-contain px-4 py-3 md:px-5 md:py-4">{body}</div>
+      <div ref={viewport} className="panel-scroll flex-1 overflow-y-auto overscroll-contain px-3 py-3 md:px-4 md:py-4">{body}</div>
     </aside>
   );
 }
