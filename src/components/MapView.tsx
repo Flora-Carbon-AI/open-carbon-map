@@ -87,7 +87,7 @@ const BASEMAP_TINT = {
 
 function tintBasemap(map: MLMap, dark: boolean) {
   const c = BASEMAP_TINT[dark ? "dark" : "light"];
-  const set = (id: string, prop: Parameters<MLMap["setPaintProperty"]>[1], value: string) => {
+  const set = (id: string, prop: Parameters<MLMap["setPaintProperty"]>[1], value: string | number) => {
     try { map.setPaintProperty(id, prop, value); } catch { /* layer may not take this property */ }
   };
   for (const layer of map.getStyle().layers ?? []) {
@@ -100,7 +100,11 @@ function tintBasemap(map: MLMap, dark: boolean) {
       else if (/residential|landuse/.test(id)) set(id, "fill-color", c.built);
     } else if (type === "line") {
       if (/waterway/.test(id)) set(id, "line-color", c.waterLine);
-      else if (/boundary/.test(id)) set(id, "line-color", c.border);
+      else if (/boundary/.test(id)) {
+        set(id, "line-color", c.border);
+        // State and province borders stay faint so country borders and projects stand out.
+        if (/state|_3|_4/.test(id)) set(id, "line-opacity", 0.35);
+      }
     } else if (type === "symbol") {
       if (/water/.test(id)) set(id, "text-color", c.waterLabel);
       else if (/country/.test(id)) set(id, "text-color", c.countryLabel);
