@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import {
   addProtocol,
   AttributionControl,
+  type LngLatLike,
   Map as MLMap,
   NavigationControl,
   setWorkerUrl,
@@ -19,7 +20,13 @@ import { TYPE_COLOR, PROJECT_TYPES, type ProjectType } from "@/lib/projects";
 setWorkerUrl("/vendor/maplibre-gl-worker.mjs");
 addProtocol("pmtiles", new Protocol().tile);
 
-const BASEMAP = "https://tiles.openfreemap.org/styles/positron";
+const BASEMAP = {
+  light: "https://tiles.openfreemap.org/styles/positron",
+  dark: "https://tiles.openfreemap.org/styles/dark",
+};
+export type MapTheme = keyof typeof BASEMAP;
+export type MapState = "loading" | "ready" | "unavailable";
+const OVERVIEW: { center: LngLatLike; zoom: number } = { center: [20, 12], zoom: 1.55 };
 const BOUNDARIES_URL = process.env.NEXT_PUBLIC_BOUNDARIES_URL;
 const FONT = ["Noto Sans Bold"];
 
@@ -34,6 +41,8 @@ export interface FlyTarget {
 interface Props {
   /** Projects with a mapped boundary, as centre points. */
   precise: PointCollection;
+  theme: MapTheme;
+  onStatus: (state: MapState) => void;
   /** One point per country: how many country-only projects pass the filters. */
   countries: PointCollection;
   /** Boundary polygons to show, by project id, with their type for colour. */
@@ -62,6 +71,7 @@ function boundaryFilter(types: Map<string, ProjectType>): ExpressionSpecificatio
 }
 
 function addLayers(map: MLMap, p: Props) {
+  const dark = p.theme === "dark";
   if (BOUNDARIES_URL) {
     map.addSource("boundaries", {
       type: "vector",
@@ -96,9 +106,9 @@ function addLayers(map: MLMap, p: Props) {
     source: "countries",
     paint: {
       "circle-radius": ["interpolate", ["linear"], ["sqrt", ["get", "count"]], 1, 9, 10, 18, 40, 34],
-      "circle-color": "#ffffff",
-      "circle-opacity": 0.92,
-      "circle-stroke-color": "#9aa39d",
+      "circle-color": dark ? "#183229" : "#edf7ef",
+      "circle-opacity": 0.96,
+      "circle-stroke-color": dark ? "#77ad92" : "#47775d",
       "circle-stroke-width": 1.5,
     },
   });
@@ -112,7 +122,7 @@ function addLayers(map: MLMap, p: Props) {
       "text-size": 11,
       "text-allow-overlap": true,
     },
-    paint: { "text-color": "#4d5652" },
+    paint: { "text-color": dark ? "#e6f1ea" : "#163f2a" },
   });
 
   map.addSource("precise", {
@@ -129,9 +139,9 @@ function addLayers(map: MLMap, p: Props) {
     filter: ["has", "point_count"],
     paint: {
       "circle-radius": ["interpolate", ["linear"], ["get", "point_count"], 2, 11, 50, 20, 200, 28],
-      "circle-color": "#1f7a4d",
+      "circle-color": dark ? "#257755" : "#1b5e3a",
       "circle-opacity": 0.9,
-      "circle-stroke-color": "#ffffff",
+      "circle-stroke-color": dark ? "#b7d6c3" : "#ffffff",
       "circle-stroke-width": 2,
     },
   });
@@ -156,7 +166,7 @@ function addLayers(map: MLMap, p: Props) {
     paint: {
       "circle-radius": ["interpolate", ["linear"], ["zoom"], 2, 4.5, 10, 7],
       "circle-color": typeColor,
-      "circle-stroke-color": "#ffffff",
+      "circle-stroke-color": dark ? "#b7d6c3" : "#ffffff",
       "circle-stroke-width": 1.5,
     },
   });
@@ -168,7 +178,7 @@ function addLayers(map: MLMap, p: Props) {
     paint: {
       "circle-radius": 12,
       "circle-color": "rgba(0,0,0,0)",
-      "circle-stroke-color": "#1c2321",
+      "circle-stroke-color": dark ? "#f9ffee" : "#0a2818",
       "circle-stroke-width": 2,
     },
   });
@@ -181,22 +191,48 @@ export default function MapView(props: Props) {
   const mapRef = useRef<MLMap | null>(null);
   const ready = useRef(false);
   const latest = useRef(props);
+  const camera = useRef(OVERVIEW);
+  const handledTarget = useRef<number | null>(null);
   useEffect(() => {
     latest.current = props;
   });
 
   useEffect(() => {
-    if (!el.current) return;
-    const map = new MLMap({
-      container: el.current,
-      style: BASEMAP,
-      center: [20, 12],
-      zoom: 1.6,
-      minZoom: 1,
-      attributionControl: false,
-      renderWorldCopies: false,
-    });
+    const container = el.current;
+    if (!container) return;
+    latest.current.onStatus("loading");
+    let map: MLMap;
+    try {
+      map = new MLMap({
+        container,
+        style: BASEMAP[props.theme],
+        ...camera.current,
+        minZoom: 1,
+        attributionControl: false,
+        renderWorldCopies: false,
+      });
+    } catch {
+      container.replaceChildren();
+      latest.current.onStatus("unavailable");
+      return;
+    }
     mapRef.current = map;
+    let failed = false;
+    const applyTarget = () => {
+      const target = latest.current.flyTo;
+      if (!target || handledTarget.current === target.key) return;
+      handledTarget.current = target.key;
+      map.flyTo({ center: target.center, zoom: target.zoom, duration: 950 });
+    };
+    const fail = () => {
+      if (failed) return;
+      failed = true;
+      ready.current = false;
+      latest.current.onStatus("unavailable");
+    };
+    const timer = window.setTimeout(() => { if (!ready.current) fail(); }, 18000);
+    map.getCanvas().addEventListener("webglcontextlost", fail);
+
     map.addControl(new NavigationControl({ showCompass: false }), "top-right");
     map.addControl(
       new AttributionControl({
@@ -208,8 +244,16 @@ export default function MapView(props: Props) {
     );
 
     map.on("load", () => {
-      addLayers(map, latest.current);
-      ready.current = true;
+      if (failed) return;
+      window.clearTimeout(timer);
+      try {
+        addLayers(map, latest.current);
+        ready.current = true;
+        latest.current.onStatus("ready");
+        applyTarget();
+      } catch {
+        fail();
+      }
     });
 
     const pad = () => (window.matchMedia("(pointer: coarse)").matches ? 12 : 4);
@@ -234,9 +278,10 @@ export default function MapView(props: Props) {
       const cluster = byLayer("precise-cluster");
       if (cluster) {
         const src = map.getSource<GeoJSONSource>("precise");
-        const zoom = src ? await src.getClusterExpansionZoom(cluster.properties.cluster_id as number) : map.getZoom() + 2;
+        const zoom = await src?.getClusterExpansionZoom(cluster.properties.cluster_id as number).catch(() => undefined);
+        if (mapRef.current !== map || failed) return;
         const [lng, lat] = (cluster.geometry as GeoJSON.Point).coordinates;
-        return map.easeTo({ center: [lng, lat], zoom });
+        return map.easeTo({ center: [lng, lat], zoom: zoom ?? map.getZoom() + 2 });
       }
       const boundary = byLayer("boundary-fill");
       if (boundary) return latest.current.onPickProject(String(boundary.properties.project_id));
@@ -248,11 +293,14 @@ export default function MapView(props: Props) {
     });
 
     return () => {
+      window.clearTimeout(timer);
+      camera.current = { center: map.getCenter(), zoom: map.getZoom() };
+      map.getCanvas().removeEventListener("webglcontextlost", fail);
       ready.current = false;
       map.remove();
       mapRef.current = null;
     };
-  }, []);
+  }, [props.theme]);
 
   // Keep the map's data in step with the filters.
   useEffect(() => {
@@ -271,7 +319,6 @@ export default function MapView(props: Props) {
       }
     };
     if (ready.current) apply();
-    else map.once("load", apply);
   }, [props.precise, props.countries, props.boundaryTypes]);
 
   useEffect(() => {
@@ -282,8 +329,9 @@ export default function MapView(props: Props) {
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !props.flyTo) return;
-    map.flyTo({ center: props.flyTo.center, zoom: props.flyTo.zoom, essential: true, duration: 1200 });
+    if (!map || !ready.current || !props.flyTo || handledTarget.current === props.flyTo.key) return;
+    handledTarget.current = props.flyTo.key;
+    map.flyTo({ center: props.flyTo.center, zoom: props.flyTo.zoom, duration: 950 });
   }, [props.flyTo]);
 
   // MapLibre styles its container position: relative, so the sizing lives on a wrapper.
