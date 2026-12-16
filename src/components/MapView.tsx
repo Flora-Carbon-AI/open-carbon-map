@@ -1,0 +1,290 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import {
+  addProtocol,
+  AttributionControl,
+  Map as MLMap,
+  NavigationControl,
+  setWorkerUrl,
+  type ExpressionSpecification,
+  type GeoJSONSource,
+  type MapGeoJSONFeature,
+} from "maplibre-gl";
+import { Protocol } from "pmtiles";
+import "maplibre-gl/dist/maplibre-gl.css";
+import { TYPE_COLOR, PROJECT_TYPES, type ProjectType } from "@/lib/projects";
+
+// Copied into /public by scripts/copy-maplibre-worker.mjs (runs before dev and build).
+setWorkerUrl("/vendor/maplibre-gl-worker.mjs");
+addProtocol("pmtiles", new Protocol().tile);
+
+const BASEMAP = "https://tiles.openfreemap.org/styles/positron";
+const BOUNDARIES_URL = process.env.NEXT_PUBLIC_BOUNDARIES_URL;
+const FONT = ["Noto Sans Bold"];
+
+export type PointCollection = GeoJSON.FeatureCollection<GeoJSON.Point>;
+
+export interface FlyTarget {
+  center: [number, number];
+  zoom: number;
+  key: number;
+}
+
+interface Props {
+  /** Projects with a mapped boundary, as centre points. */
+  precise: PointCollection;
+  /** One point per country: how many country-only projects pass the filters. */
+  countries: PointCollection;
+  /** Boundary polygons to show, by project id, with their type for colour. */
+  boundaryTypes: Map<string, ProjectType>;
+  selectedId: string | null;
+  flyTo: FlyTarget | null;
+  onPickProject: (id: string) => void;
+  onPickCountry: (country: string) => void;
+}
+
+const typeColor: ExpressionSpecification = [
+  "match",
+  ["get", "type"],
+  ...PROJECT_TYPES.flatMap((t) => [t, TYPE_COLOR[t]]),
+  TYPE_COLOR.other,
+] as unknown as ExpressionSpecification;
+
+function boundaryColor(types: Map<string, ProjectType>): ExpressionSpecification {
+  if (!types.size) return TYPE_COLOR.other as unknown as ExpressionSpecification;
+  const pairs = [...types].flatMap(([id, t]) => [id, TYPE_COLOR[t]]);
+  return ["match", ["get", "project_id"], ...pairs, TYPE_COLOR.other] as unknown as ExpressionSpecification;
+}
+
+function boundaryFilter(types: Map<string, ProjectType>): ExpressionSpecification {
+  return ["in", ["get", "project_id"], ["literal", [...types.keys()]]];
+}
+
+function addLayers(map: MLMap, p: Props) {
+  if (BOUNDARIES_URL) {
+    map.addSource("boundaries", {
+      type: "vector",
+      url: `pmtiles://${BOUNDARIES_URL}`,
+      attribution:
+        'Boundaries: <a href="https://doi.org/10.5281/zenodo.11459391">Karnik et al. 2024 (Renoster), CC BY 4.0</a>',
+    });
+    map.addLayer({
+      id: "boundary-fill",
+      type: "fill",
+      source: "boundaries",
+      "source-layer": "boundaries",
+      minzoom: 3,
+      filter: boundaryFilter(p.boundaryTypes),
+      paint: { "fill-color": boundaryColor(p.boundaryTypes), "fill-opacity": 0.22 },
+    });
+    map.addLayer({
+      id: "boundary-line",
+      type: "line",
+      source: "boundaries",
+      "source-layer": "boundaries",
+      minzoom: 3,
+      filter: boundaryFilter(p.boundaryTypes),
+      paint: { "line-color": boundaryColor(p.boundaryTypes), "line-width": ["interpolate", ["linear"], ["zoom"], 3, 0.5, 10, 1.8] },
+    });
+  }
+
+  map.addSource("countries", { type: "geojson", data: p.countries });
+  map.addLayer({
+    id: "country-circle",
+    type: "circle",
+    source: "countries",
+    paint: {
+      "circle-radius": ["interpolate", ["linear"], ["sqrt", ["get", "count"]], 1, 9, 10, 18, 40, 34],
+      "circle-color": "#ffffff",
+      "circle-opacity": 0.92,
+      "circle-stroke-color": "#9aa39d",
+      "circle-stroke-width": 1.5,
+    },
+  });
+  map.addLayer({
+    id: "country-count",
+    type: "symbol",
+    source: "countries",
+    layout: {
+      "text-field": ["get", "label"],
+      "text-font": FONT,
+      "text-size": 11,
+      "text-allow-overlap": true,
+    },
+    paint: { "text-color": "#4d5652" },
+  });
+
+  map.addSource("precise", {
+    type: "geojson",
+    data: p.precise,
+    cluster: true,
+    clusterRadius: 36,
+    clusterMaxZoom: 6,
+  });
+  map.addLayer({
+    id: "precise-cluster",
+    type: "circle",
+    source: "precise",
+    filter: ["has", "point_count"],
+    paint: {
+      "circle-radius": ["interpolate", ["linear"], ["get", "point_count"], 2, 11, 50, 20, 200, 28],
+      "circle-color": "#1f7a4d",
+      "circle-opacity": 0.9,
+      "circle-stroke-color": "#ffffff",
+      "circle-stroke-width": 2,
+    },
+  });
+  map.addLayer({
+    id: "precise-cluster-count",
+    type: "symbol",
+    source: "precise",
+    filter: ["has", "point_count"],
+    layout: {
+      "text-field": ["get", "point_count_abbreviated"],
+      "text-font": FONT,
+      "text-size": 11,
+      "text-allow-overlap": true,
+    },
+    paint: { "text-color": "#ffffff" },
+  });
+  map.addLayer({
+    id: "precise-point",
+    type: "circle",
+    source: "precise",
+    filter: ["!", ["has", "point_count"]],
+    paint: {
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 2, 4.5, 10, 7],
+      "circle-color": typeColor,
+      "circle-stroke-color": "#ffffff",
+      "circle-stroke-width": 1.5,
+    },
+  });
+  map.addLayer({
+    id: "selected-ring",
+    type: "circle",
+    source: "precise",
+    filter: ["==", ["get", "id"], p.selectedId ?? ""],
+    paint: {
+      "circle-radius": 12,
+      "circle-color": "rgba(0,0,0,0)",
+      "circle-stroke-color": "#1c2321",
+      "circle-stroke-width": 2,
+    },
+  });
+}
+
+const CLICK_LAYERS = ["precise-point", "precise-cluster", "country-circle", "boundary-fill"];
+
+export default function MapView(props: Props) {
+  const el = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<MLMap | null>(null);
+  const ready = useRef(false);
+  const latest = useRef(props);
+  useEffect(() => {
+    latest.current = props;
+  });
+
+  useEffect(() => {
+    if (!el.current) return;
+    const map = new MLMap({
+      container: el.current,
+      style: BASEMAP,
+      center: [20, 12],
+      zoom: 1.6,
+      minZoom: 1,
+      attributionControl: false,
+      renderWorldCopies: false,
+    });
+    mapRef.current = map;
+    map.addControl(new NavigationControl({ showCompass: false }), "top-right");
+    map.addControl(
+      new AttributionControl({
+        compact: true,
+        customAttribution:
+          'Projects: <a href="https://carbonplan.org/research/offsets-db">CarbonPlan OffsetsDB</a> · Countries: <a href="https://www.naturalearthdata.com/">Natural Earth</a>',
+      }),
+      "bottom-right",
+    );
+
+    map.on("load", () => {
+      addLayers(map, latest.current);
+      ready.current = true;
+    });
+
+    const pad = () => (window.matchMedia("(pointer: coarse)").matches ? 12 : 4);
+    const hit = (pt: { x: number; y: number }): MapGeoJSONFeature[] => {
+      const layers = CLICK_LAYERS.filter((id) => map.getLayer(id));
+      if (!layers.length) return [];
+      const d = pad();
+      return map.queryRenderedFeatures(
+        [
+          [pt.x - d, pt.y - d],
+          [pt.x + d, pt.y + d],
+        ],
+        { layers },
+      );
+    };
+
+    map.on("click", async (e) => {
+      const hits = hit(e.point);
+      const byLayer = (id: string) => hits.find((f) => f.layer.id === id);
+      const point = byLayer("precise-point");
+      if (point) return latest.current.onPickProject(String(point.properties.id));
+      const cluster = byLayer("precise-cluster");
+      if (cluster) {
+        const src = map.getSource<GeoJSONSource>("precise");
+        const zoom = src ? await src.getClusterExpansionZoom(cluster.properties.cluster_id as number) : map.getZoom() + 2;
+        const [lng, lat] = (cluster.geometry as GeoJSON.Point).coordinates;
+        return map.easeTo({ center: [lng, lat], zoom });
+      }
+      const boundary = byLayer("boundary-fill");
+      if (boundary) return latest.current.onPickProject(String(boundary.properties.project_id));
+      const country = byLayer("country-circle");
+      if (country) return latest.current.onPickCountry(String(country.properties.country));
+    });
+    map.on("mousemove", (e) => {
+      map.getCanvas().style.cursor = hit(e.point).length ? "pointer" : "";
+    });
+
+    return () => {
+      ready.current = false;
+      map.remove();
+      mapRef.current = null;
+    };
+  }, []);
+
+  // Keep the map's data in step with the filters.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const apply = () => {
+      map.getSource<GeoJSONSource>("precise")?.setData(props.precise);
+      map.getSource<GeoJSONSource>("countries")?.setData(props.countries);
+      if (map.getLayer("boundary-fill")) {
+        const filter = boundaryFilter(props.boundaryTypes);
+        map.setFilter("boundary-fill", filter);
+        map.setFilter("boundary-line", filter);
+        const color = boundaryColor(props.boundaryTypes);
+        map.setPaintProperty("boundary-fill", "fill-color", color);
+        map.setPaintProperty("boundary-line", "line-color", color);
+      }
+    };
+    if (ready.current) apply();
+    else map.once("load", apply);
+  }, [props.precise, props.countries, props.boundaryTypes]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready.current) return;
+    map.setFilter("selected-ring", ["==", ["get", "id"], props.selectedId ?? ""]);
+  }, [props.selectedId]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !props.flyTo) return;
+    map.flyTo({ center: props.flyTo.center, zoom: props.flyTo.zoom, essential: true, duration: 1200 });
+  }, [props.flyTo]);
+
+  return <div ref={el} className="absolute inset-0" />;
+}
