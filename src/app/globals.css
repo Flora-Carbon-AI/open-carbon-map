@@ -254,7 +254,8 @@ button:disabled { cursor: default; }
 .om-map .maplibregl-ctrl-group button:hover { background: var(--surface); }
 [data-map-theme="dark"] .om-map .maplibregl-ctrl-icon { filter: invert(1); }
 .om-map .maplibregl-ctrl-bottom-right { margin: 0 10px 10px 0; }
-.om-map .maplibregl-ctrl-attrib { font-size: 11px; color: var(--text); background-color: var(--glass-3); border-radius: 999px; padding: 2px 10px; }
+.om-map .maplibregl-ctrl.maplibregl-ctrl-attrib, .om-map .maplibregl-ctrl-attrib.maplibregl-compact-show { font-size: 11px; color: var(--text); background-color: var(--glass-3); border-radius: 999px; padding: 2px 28px 2px 10px; }
+.om-map .maplibregl-ctrl-attrib:not(.maplibregl-compact-show) { padding: 0; }
 .om-map .maplibregl-ctrl-attrib a { color: var(--text-2); }
 [data-map-theme="dark"] .om-map .maplibregl-ctrl-attrib-button { filter: invert(1); }
 
