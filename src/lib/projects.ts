@@ -60,7 +60,7 @@ export type Precision = "derived_boundary" | "country_only" | "none";
 
 export const PRECISION_LABEL: Record<Precision, string> = {
   derived_boundary: "Mapped boundary (Renoster, CC BY 4.0). Point shows its centre.",
-  country_only: "Country only. The registry data we can republish gives no location, so it sits at the country's centre.",
+  country_only: "Country only. This record contributes to a country count, not a project location.",
   none: "No location in open data.",
 };
 
