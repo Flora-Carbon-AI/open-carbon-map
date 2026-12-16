@@ -244,6 +244,8 @@ export default function MapView(props: Props) {
     );
 
     map.on("load", () => {
+      // Start with the credits folded behind the (i) button so they don't sit on top of the legend.
+      map.getContainer().querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
       if (failed) return;
       window.clearTimeout(timer);
       try {
