@@ -223,7 +223,18 @@ def test_a_half_empty_release_never_replaces_good_records(tmp_path):
     assert data["metadata"]["as_of"] == {"Verra": "2026-10-31", "ACR": "2026-12-31", "ART TREES": "2026-12-31",
                                          "Climate Action Reserve": "2026-12-31", "Gold Standard": "2026-12-31",
                                          "Isometric": "2026-12-31"}
-    assert "Held back" in next((tmp_path / "log").glob("*.md")).read_text()
+    assert "Held back" in (tmp_path / "log" / "2026-12-24-2.md").read_text()
+
+
+def test_a_second_run_on_one_day_keeps_the_first_report(tmp_path):
+    start(tmp_path)
+    book = workbook(tmp_path / "a.xlsx", full())
+    go(tmp_path, book=book)
+    first = (tmp_path / "log" / "2026-12-24.md").read_text()
+    go(tmp_path, "--force", book=book)
+    assert (tmp_path / "log" / "2026-12-24.md").read_text() == first and "New projects" in first
+    assert sorted(p.name for p in (tmp_path / "log").iterdir()) == [
+        "2026-12-24-2.json", "2026-12-24-2.md", "2026-12-24.json", "2026-12-24.md"]
 
 
 @pytest.mark.parametrize("damage", ["not a workbook", "older"])

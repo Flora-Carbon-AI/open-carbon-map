@@ -137,6 +137,8 @@ python pipeline/refresh.py                  # look for a newer release and updat
 
 The boundary polygons are a 141 MB PMTiles archive, so they're hosted rather than kept in git. `pipeline/build_boundaries.sh` builds the archive from the Renoster data with [tippecanoe](https://github.com/felt/tippecanoe). Host it on object storage that allows CORS and range requests (Cloudflare R2, for example) and point `NEXT_PUBLIC_BOUNDARIES_URL` at it.
 
+`public/data/outlines.geojson` holds light outlines of 453 of those projects, one shape each, for tools that need to know which project covers a place. They are simplified and not for measuring; `pipeline/build_outlines.py` makes them, and leaves out a project whose light shape would no longer cover about the same area.
+
 Until Flora's own copy is hosted, `.env.example` names CarbonPlan's public copy of the same boundaries.
 
 ### Deploy

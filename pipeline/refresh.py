@@ -159,6 +159,14 @@ def write_json(path: Path, data, indent: int | None = None) -> None:
     temp.replace(path)
 
 
+def log_name(folder: Path, today: str) -> str:
+    """The day's name, or the day with a number when that day already has a report: a report is never written over."""
+    name, n = today, 2
+    while (folder / f"{name}.md").exists() or (folder / f"{name}.json").exists():
+        name, n = f"{today}-{n}", n + 1
+    return name
+
+
 def run(args: argparse.Namespace) -> int:
     today = args.today or dt.datetime.now(dt.timezone.utc).date().isoformat()
     current = json.loads(args.map_file.read_text(encoding="utf-8"))
@@ -199,8 +207,9 @@ def run(args: argparse.Namespace) -> int:
     detail = {"checked_on": today, "release": release.name, "previous": have, "registries": [
         {**c.summary(), "new_projects": [{k: r.get(k) for k in ("id", "name", "state", "country")} for r in c.new],
          "gone_projects": c.gone, "changed_projects": c.changed} for c in changes]}
-    write_json(args.log_dir / f"{today}.json", detail)
-    (args.log_dir / f"{today}.md").write_text(markdown, encoding="utf-8")
+    name = log_name(args.log_dir, today)
+    write_json(args.log_dir / f"{name}.json", detail)
+    (args.log_dir / f"{name}.md").write_text(markdown, encoding="utf-8")
     write_json(args.map_file, {"type": "FeatureCollection", "metadata": meta, "features": features})
     write_json(args.status_file, {
         "checked_on": today, "updated_on": today, "release": release.name, "newest_release_seen": release.name,
