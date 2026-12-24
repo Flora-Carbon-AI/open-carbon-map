@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import {
   compact,
+  day,
   fmt,
   PRECISION_LABEL,
   PROJECT_TYPES,
@@ -13,7 +14,7 @@ import {
   type ProjectsData,
   type ProjectType,
 } from "@/lib/projects";
-import type { View } from "./OpenCarbonMap";
+import { statesOf, type View } from "./OpenCarbonMap";
 import MapIcon from "./MapIcon";
 
 interface Props {
@@ -57,7 +58,7 @@ function ProjectRow({ f, onOpen }: { f: ProjectFeature; onOpen: (id: string) => 
           <span className="block line-clamp-2 text-[13px] font-semibold leading-snug text-[var(--text)]">{p.name}</span>
           <span className="mt-1 block truncate text-[11px] text-[var(--muted)]">
             {p.registry} · {p.id}
-            {p.country ? ` · ${p.country}` : ""}
+            {p.country ? ` · ${[p.precision === "region_text" ? p.state : null, p.country].filter(Boolean).join(", ")}` : ""}
           </span>
         </span>
         <span aria-hidden="true" className="text-[var(--muted)]">›</span>
@@ -118,17 +119,22 @@ function ProjectDetail({ f, onBack, backLabel }: { f: ProjectFeature; onBack: ()
       </p>
       <dl className="om-field-grid mt-4">
         <Field label="Country" value={p.country} />
+        {p.state && <Field label={statesOf(p).length > 1 ? "States" : "State"} value={p.state} />}
+        {p.district && <Field label="District" value={p.district} />}
         <Field label="Status" value={p.status ? p.status[0].toUpperCase() + p.status.slice(1) : null} />
         <Field label="Credits issued" value={fmt(p.issued)} />
         <Field label="Credits retired" value={fmt(p.retired)} />
+        {p.yearly && <Field label="Expected a year" value={`${fmt(p.yearly)} t`} />}
         <Field label="Developer" value={p.developer} />
-        <Field label="Listed" value={p.listed} />
+        <Field label={p.registered ? "Registered" : "Listed"} value={day(p.registered ?? p.listed)} />
         <div className="col-span-2">
-          <Field label="Registry type" value={p.source_type} />
+          <Field label="Kind of project" value={p.source_type} />
         </div>
+        {p.methodology && <div className="col-span-2"><Field label="Methodology" value={p.methodology} /></div>}
       </dl>
       <p className="om-note mt-3">
         {PRECISION_LABEL[p.precision]}
+        {p.as_of && ` Record as of ${day(p.as_of)}.`}
       </p>
       {p.url && (
         <a
@@ -191,7 +197,7 @@ export default function Panel(props: Props) {
     });
 
   const counts = useMemo(() => {
-    const result = { derived_boundary: 0, country_only: 0, none: 0 };
+    const result = { derived_boundary: 0, region_text: 0, country_only: 0, none: 0 };
     for (const f of visible) result[f.geometry ? f.properties.precision : "none"] += 1;
     return result;
   }, [visible]);
@@ -209,25 +215,23 @@ export default function Panel(props: Props) {
     body = (
       <ProjectDetail
         f={byId.get(view.id)!}
-        backLabel={view.fromCountry}
-        onBack={() => {
-          const country = view.fromCountry;
-          setView(country ? { kind: "country", country } : { kind: "browse" });
-        }}
+        backLabel={view.from?.state ?? view.from?.country}
+        onBack={() => setView(view.from ? { kind: "area", ...view.from } : { kind: "browse" })}
       />
     );
-  } else if (view.kind === "country") {
-    const inCountry = visible
-      .filter((f) => f.properties.country === view.country)
+  } else if (view.kind === "area") {
+    const { country, state } = view;
+    const inside = visible
+      .filter((f) => f.properties.country === country && (!state || f.properties.state === state))
       .sort((a, b) => (b.properties.issued ?? 0) - (a.properties.issued ?? 0));
     body = (
       <div>
-        <BackButton onClick={() => setView({ kind: "browse" })} />
-        <h2 className="text-xl font-semibold tracking-tight">{view.country}</h2>
+        <BackButton label={state ? country : undefined} onClick={() => setView(state ? { kind: "area", country } : { kind: "browse" })} />
+        <h2 className="text-xl font-semibold tracking-tight">{state ?? country}</h2>
         <p className="mb-3 mt-1 text-sm text-[var(--muted)]">
-          {fmt(inCountry.length)} projects match your filters, most credits issued first.
+          {fmt(inside.length)} projects {state ? `in ${country} name this place` : "match your filters"}, most credits issued first.
         </p>
-        <ProjectList key={view.country + listKey} items={inCountry} onOpen={openProject} />
+        <ProjectList key={country + (state ?? "") + listKey} items={inside} onOpen={openProject} />
       </div>
     );
   } else if (showingRecords) {
@@ -317,13 +321,13 @@ export default function Panel(props: Props) {
             <p className="om-tile-value">{data ? fmt(counts.derived_boundary) : "–"}</p>
           </div>
           <div className="om-tile om-lemon max-md:hidden">
-            <p className="om-tile-label">Country only</p>
-            <p className="om-tile-value">{data ? fmt(counts.country_only) : "–"}</p>
+            <p className="om-tile-label">By state</p>
+            <p className="om-tile-value">{data ? fmt(counts.region_text) : "–"}</p>
           </div>
         </div>
         {data && (
           <p className="mt-2 px-1 text-[12px] text-[var(--muted)]">
-            <span className="md:hidden">{fmt(counts.derived_boundary)} mapped · {fmt(counts.country_only)} country only · </span>{fmt(counts.none)} not placed on the map, still searchable
+            <span className="md:hidden">{fmt(counts.derived_boundary)} mapped · {fmt(counts.region_text)} by state · </span>{fmt(counts.country_only)} known by country only, {fmt(counts.none)} not placed
           </p>
         )}
       </div>
@@ -332,7 +336,7 @@ export default function Panel(props: Props) {
           <MapIcon kind="search" />
           <input
             ref={search}
-            aria-label="Search name, ID, country or developer"
+            aria-label="Search name, ID, country, state or developer"
             type="search"
             value={filters.query}
             onChange={(e) => {
@@ -340,7 +344,7 @@ export default function Panel(props: Props) {
               if (e.target.value.trim()) setMode("records");
               if (view.kind !== "browse") setView({ kind: "browse" });
             }}
-            placeholder="Search projects or countries"
+            placeholder="Search projects, states or countries"
             className="min-h-9 w-full min-w-0 bg-transparent text-[16px] text-[var(--text)] outline-none placeholder:text-[var(--muted)] focus-visible:outline-none md:text-sm"
           />
           <kbd className="om-kbd hidden md:block">/</kbd>

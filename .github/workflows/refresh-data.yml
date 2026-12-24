@@ -1,0 +1,100 @@
+# Keeps the map's project records fresh. Every second Monday it looks for a newer release of Berkeley's Voluntary
+# Registry Offsets Database (CC BY 4.0). A sound release is committed to main, which publishes it on the map. A list
+# that looks cut short or damaged never replaces the records on the map: the run opens an issue that says why.
+#
+# On any other branch, and on pull requests, nothing is committed: the run only checks the code and prints the report.
+name: Refresh project data
+
+on:
+  schedule:
+    - cron: "30 3 * * 1"          # Mondays, 9:00 AM in India; the first step skips every other week
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Rebuild even when the map already has the newest release"
+        type: boolean
+        default: false
+  pull_request:
+    paths: ["pipeline/**", ".github/workflows/refresh-data.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-data-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Test the pipeline
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      due: ${{ steps.due.outputs.due }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: pipeline/requirements.txt }
+      - run: pip install -q openpyxl==3.1.5 pytest==8.4.2
+      - run: python -m pytest pipeline/tests -q
+      - name: Is a refresh due?
+        id: due
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import datetime as dt, json, os
+          last = json.load(open("public/data/status.json"))["checked_on"]
+          age = (dt.datetime.now(dt.timezone.utc).date() - dt.date.fromisoformat(last)).days
+          print(f"due={'true' if os.environ['EVENT'] != 'schedule' or age >= 13 else 'false'}")
+          PY
+      - name: Report only (nothing is written)
+        if: github.event_name == 'pull_request'
+        run: python pipeline/refresh.py --dry-run --force --report "$GITHUB_STEP_SUMMARY" || [ $? -eq 3 ]
+
+  refresh:
+    name: Refresh the records
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.check.outputs.due == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: pipeline/requirements.txt }
+      - run: pip install -q openpyxl==3.1.5
+      - name: Refresh
+        id: refresh
+        env:
+          FORCE: ${{ inputs.force && '--force' || '' }}
+        run: |
+          set +e
+          python pipeline/refresh.py $FORCE --report report.md > run.log 2>&1
+          code=$?
+          cat run.log
+          [ -f report.md ] && cat report.md >> "$GITHUB_STEP_SUMMARY"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          [ "$code" = 0 ] || [ "$code" = 1 ] || [ "$code" = 3 ]
+      - name: Commit what changed
+        if: steps.refresh.outputs.code != '1'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data data-log
+          git diff --cached --quiet && exit 0
+          git commit -qm "Project records: two-week refresh"
+          git pull -q --rebase
+          git push -q
+      - name: Say so when a list was held back or the source could not be used
+        if: steps.refresh.outputs.code != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          { echo "The two-week refresh kept the records already on the map. What it found:"; echo;
+            if [ -f report.md ]; then head -c 6000 report.md; else tail -5 run.log; fi; } > body.md
+          open=$(gh issue list --state open --search "in:title \"Data refresh needs a look\"" --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then gh issue comment "$open" --body-file body.md
+          else gh issue create --title "Data refresh needs a look" --body-file body.md; fi

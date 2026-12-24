@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  day,
   fmt,
   matches,
   PROJECT_TYPES,
@@ -22,18 +23,35 @@ const EXTERNAL_REGISTRIES = [
   { name: "International Carbon Registry (ICR)", url: "https://www.carbonregistry.com/explore", directory: "ICR explorer" },
 ] as const;
 
-function Sources({ innerRef, date }: { innerRef: React.RefObject<HTMLDialogElement | null>; date?: string }) {
+const BERKELEY = "https://gspp.berkeley.edu/berkeley-carbon-trading-project/offsets-database";
+
+function Sources({ innerRef, meta }: { innerRef: React.RefObject<HTMLDialogElement | null>; meta?: ProjectsData["metadata"] }) {
+  const dates = Object.entries(meta?.registries ?? {}).sort((a, b) => b[1] - a[1]);
   return (
     <dialog ref={innerRef} className="om-sources" aria-labelledby="sources-title">
       <div className="mb-4 flex items-center justify-between gap-3">
         <h2 id="sources-title" className="text-xl font-semibold tracking-tight text-[var(--text)]">Data &amp; sources</h2>
         <form method="dialog"><button className="om-header-button om-btn-ink">Close</button></form>
       </div>
-      <p className="mb-4 text-sm leading-relaxed">Country counts show where records are registered by country, not a project location or footprint. Records without a placement are still searchable.</p>
+      <p className="mb-4 text-sm leading-relaxed">Records are checked for a newer release every two weeks. Country and state circles count the projects registered there. They are not project locations, and records without a place are still searchable.</p>
+      {meta && (
+        <section aria-labelledby="freshness" className="mb-4 border-t border-[var(--line)] pt-4">
+          <h3 id="freshness" className="font-bold text-[var(--text)]">How fresh each registry is</h3>
+          <ul className="om-row-list mt-2 rounded-[18px] bg-[var(--surface)] p-1">
+            {dates.map(([registry, n]) => (
+              <li key={registry} className="flex flex-wrap items-baseline justify-between gap-x-3 px-3 py-2 text-sm">
+                <span className="font-semibold text-[var(--text)]">{registry} <span className="font-normal text-[var(--muted)]">{fmt(n)}</span></span>
+                <span className="text-xs">Records to {day(meta.as_of[registry])}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <ul className="space-y-3 border-t border-[var(--line)] pt-4 text-sm leading-relaxed">
-        <li><a href="https://carbonplan.org/research/offsets-db" target="_blank" rel="noreferrer">CarbonPlan OffsetsDB</a>{date ? ` · Snapshot ${date}` : ""} <span className="block">Registry records, project metadata and credits.</span></li>
+        <li><a href={BERKELEY} target="_blank" rel="noreferrer">Voluntary Registry Offsets Database {meta?.release}</a>, Berkeley Carbon Trading Project · CC BY 4.0 <span className="block">Registry records, project details and credits. We added project types, places and links between old and new ids.</span></li>
+        <li><a href="https://carbonplan.org/research/offsets-db" target="_blank" rel="noreferrer">CarbonPlan OffsetsDB</a> <span className="block">Cercarbono&apos;s records only, to {day(meta?.as_of.Cercarbono)}.</span></li>
         <li><a href="https://doi.org/10.5281/zenodo.11459391" target="_blank" rel="noreferrer">Karnik et al. 2024 (Renoster)</a> · CC BY 4.0 <span className="block">Mapped boundaries and derived project centres.</span></li>
-        <li><a href="https://www.naturalearthdata.com/" target="_blank" rel="noreferrer">Natural Earth</a> · Public domain <span className="block">Country aggregate anchors.</span></li>
+        <li><a href="https://www.naturalearthdata.com/" target="_blank" rel="noreferrer">Natural Earth</a> · Public domain, and <a href="https://www.geonames.org/" target="_blank" rel="noreferrer">GeoNames</a> · CC BY 4.0 <span className="block">Country, state and district names and centres.</span></li>
         <li><a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a> (ODbL)</li>
       </ul>
       <section aria-labelledby="registry-directory" className="mt-5 border-t border-[var(--line)] pt-4">
@@ -56,7 +74,15 @@ function Sources({ innerRef, date }: { innerRef: React.RefObject<HTMLDialogEleme
   );
 }
 
-export type View = { kind: "browse" } | { kind: "project"; id: string; fromCountry?: string } | { kind: "country"; country: string };
+/** A country, or one state of it. */
+export interface Area {
+  country: string;
+  state?: string;
+}
+export type View = { kind: "browse" } | { kind: "project"; id: string; from?: Area } | ({ kind: "area" } & Area);
+/** The states a record names. */
+export const statesOf = (p: ProjectFeature["properties"]) => (p.state ? p.state.split(", ") : []);
+const short = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k` : String(n));
 
 export default function OpenCarbonMap() {
   const [data, setData] = useState<ProjectsData | null>(null);
@@ -113,56 +139,73 @@ export default function OpenCarbonMap() {
     [data, filters],
   );
 
-  const { precise, countries, boundaryTypes, unplaced } = useMemo(() => {
+  const byBoundary = useMemo(
+    () => new Map((data?.features ?? []).flatMap((f) => (f.properties.boundary_id ? [[f.properties.boundary_id, f.properties.id] as const] : []))),
+    [data],
+  );
+
+  const { precise, countries, regions, boundaryTypes, unplaced } = useMemo(() => {
     const precisePts: PointCollection["features"] = [];
-    const perCountry = new Map<string, { coords: [number, number]; count: number }>();
+    const perCountry = new Map<string, { coords: [number, number]; count: number; rest: number }>();
+    const perRegion = new Map<string, { country: string; state: string; coords: [number, number]; count: number }>();
     const bt = new Map<string, ProjectType>();
+    let placed = 0;
     for (const f of visible) {
       if (!f.geometry) continue;
       const p = f.properties;
       if (p.precision === "derived_boundary") {
-        precisePts.push({
-          type: "Feature",
-          geometry: f.geometry,
-          properties: { id: p.id, type: p.type, name: p.name },
-        });
-        bt.set(p.id, p.type);
+        precisePts.push({ type: "Feature", geometry: f.geometry, properties: { id: p.id, type: p.type, name: p.name } });
+        if (p.boundary_id) bt.set(p.boundary_id, p.type);
+        placed += 1;
       } else if (p.country) {
-        const c = perCountry.get(p.country);
-        if (c) c.count += 1;
-        else perCountry.set(p.country, { coords: f.geometry.coordinates, count: 1 });
+        placed += 1;
+        const inState = p.precision === "region_text" && p.state;
+        const centre = data?.metadata.country_centres[p.country] ?? f.geometry.coordinates;
+        const c = perCountry.get(p.country) ?? { coords: centre, count: 0, rest: 0 };
+        c.count += 1;
+        if (!inState) c.rest += 1;
+        perCountry.set(p.country, c);
+        if (inState) {
+          const key = `${p.country}|${p.state}`;
+          const r = perRegion.get(key) ?? { country: p.country, state: p.state!, coords: f.geometry.coordinates, count: 0 };
+          r.count += 1;
+          // A district's own centre sits off the state's, so the circle settles on the middle of its projects.
+          r.coords = [r.coords[0] + (f.geometry.coordinates[0] - r.coords[0]) / r.count, r.coords[1] + (f.geometry.coordinates[1] - r.coords[1]) / r.count];
+          perRegion.set(key, r);
+        }
       }
     }
-    const countryPts: PointCollection["features"] = [...perCountry].map(([country, c]) => ({
-      type: "Feature",
-      geometry: { type: "Point", coordinates: c.coords },
-      properties: {
-        country,
-        count: c.count,
-        label: c.count >= 1000 ? `${(c.count / 1000).toFixed(1).replace(/\.0$/, "")}k` : String(c.count),
-      },
-    }));
+    const point = (coordinates: [number, number], properties: Record<string, string | number>) =>
+      ({ type: "Feature", geometry: { type: "Point", coordinates }, properties }) as PointCollection["features"][number];
     return {
       precise: { type: "FeatureCollection", features: precisePts } as PointCollection,
-      countries: { type: "FeatureCollection", features: countryPts } as PointCollection,
+      countries: {
+        type: "FeatureCollection",
+        features: [...perCountry].map(([country, c]) =>
+          point(c.coords, { country, count: c.count, rest: c.rest, label: short(c.count), restLabel: short(c.rest) })),
+      } as PointCollection,
+      regions: {
+        type: "FeatureCollection",
+        features: [...perRegion.values()].map((r) => point(r.coords, { country: r.country, state: r.state, count: r.count, label: short(r.count) })),
+      } as PointCollection,
       boundaryTypes: bt,
-      unplaced: visible.length - precisePts.length - countryPts.reduce((n, f) => n + Number(f.properties?.count ?? 0), 0),
+      unplaced: visible.length - placed,
     };
-  }, [visible]);
+  }, [visible, data]);
 
   const openProject = (id: string) => {
     const f = byId.get(id);
-    setView({ kind: "project", id, fromCountry: view.kind === "country" ? view.country : undefined });
-    if (f?.geometry && f.properties.precision === "derived_boundary") {
+    setView({ kind: "project", id, from: view.kind === "area" ? { country: view.country, state: view.state } : undefined });
+    if (f?.geometry && f.properties.precision !== "country_only") {
       setFlyTo({
         center: f.geometry.coordinates,
-        zoom: 9,
+        zoom: f.properties.precision === "derived_boundary" ? 9 : 5.5,
         key: ++targetKey.current,
       });
     }
   };
 
-  const openCountry = (country: string) => setView({ kind: "country", country });
+  const openArea = (country: string, state?: string) => setView({ kind: "area", country, state });
 
   const themeLabel = theme === "dark" ? "Use white theme" : "Use dark theme";
   const unavailable = mapState === "unavailable";
@@ -182,7 +225,7 @@ export default function OpenCarbonMap() {
           </div>
           <div>
             <h1>Open Carbon Map</h1>
-            <p className="om-byline">by Flora Carbon AI</p>
+            <p className="om-byline">by Flora Carbon AI{data ? ` · records to ${day(data.metadata.data_through)}` : ""}</p>
           </div>
         </div>
         <div className="om-header-tools">
@@ -216,11 +259,14 @@ export default function OpenCarbonMap() {
               onStatus={setMapState}
               precise={precise}
               countries={countries}
+              regions={regions}
               boundaryTypes={boundaryTypes}
               selectedId={view.kind === "project" ? view.id : null}
               flyTo={flyTo}
               onPickProject={openProject}
-              onPickCountry={openCountry}
+              onPickBoundary={(id) => openProject(byBoundary.get(id) ?? id)}
+              onPickCountry={openArea}
+              onPickRegion={openArea}
             />
           )}
           {mapState === "loading" && <p role="status" className="om-map-overlay"><span className="om-glass rounded-full px-4 py-2 text-xs font-semibold">Loading map layers…</span></p>}
@@ -236,7 +282,7 @@ export default function OpenCarbonMap() {
               </div>
               <div className="om-legend om-glass" aria-label="Map legend">
                 <span><i /> Mapped projects</span>
-                <span><i className="om-aggregate" /> Country totals, not locations</span>
+                <span><i className="om-aggregate" /> Country and state totals, not locations</span>
                 {unplaced > 0 && (
                   <span><i className="om-unplaced" /> Unplaced records in list</span>
                 )}
@@ -261,7 +307,7 @@ export default function OpenCarbonMap() {
           )}
         </section>
       </div>
-      <Sources innerRef={sources} date={data?.metadata.offsetsdb_date} />
+      <Sources innerRef={sources} meta={data?.metadata} />
     </main>
   );
 }

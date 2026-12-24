@@ -1,0 +1,101 @@
+{
+ "checked_on": "2026-12-24",
+ "updated_on": "2026-12-24",
+ "release": "v2026-10",
+ "newest_release_seen": "v2026-10",
+ "data_through": "2026-10-31",
+ "projects": 12249,
+ "registries": [
+  {
+   "registry": "ACR",
+   "decision": "updated",
+   "source": "berkeley-vrod",
+   "as_of": "2026-10-31",
+   "before": 979,
+   "after": 1012,
+   "new": 34,
+   "changed": 0,
+   "gone": 1,
+   "credits_changed": 354,
+   "reasons": []
+  },
+  {
+   "registry": "ART TREES",
+   "decision": "updated",
+   "source": "berkeley-vrod",
+   "as_of": "2026-10-31",
+   "before": 28,
+   "after": 30,
+   "new": 2,
+   "changed": 0,
+   "gone": 0,
+   "credits_changed": 3,
+   "reasons": []
+  },
+  {
+   "registry": "Cercarbono",
+   "decision": "carried",
+   "source": "carbonplan-offsetsdb",
+   "as_of": "2026-06-01",
+   "before": 234,
+   "after": 234,
+   "new": 0,
+   "changed": 0,
+   "gone": 0,
+   "credits_changed": 0,
+   "reasons": []
+  },
+  {
+   "registry": "Climate Action Reserve",
+   "decision": "updated",
+   "source": "berkeley-vrod",
+   "as_of": "2026-10-31",
+   "before": 1268,
+   "after": 1299,
+   "new": 32,
+   "changed": 0,
+   "gone": 1,
+   "credits_changed": 586,
+   "reasons": []
+  },
+  {
+   "registry": "Gold Standard",
+   "decision": "updated",
+   "source": "berkeley-vrod",
+   "as_of": "2026-10-31",
+   "before": 4105,
+   "after": 4241,
+   "new": 137,
+   "changed": 26,
+   "gone": 1,
+   "credits_changed": 981,
+   "reasons": []
+  },
+  {
+   "registry": "Isometric",
+   "decision": "updated",
+   "source": "berkeley-vrod",
+   "as_of": "2026-10-31",
+   "before": 62,
+   "after": 81,
+   "new": 19,
+   "changed": 3,
+   "gone": 0,
+   "credits_changed": 25,
+   "reasons": []
+  },
+  {
+   "registry": "Verra",
+   "decision": "updated",
+   "source": "berkeley-vrod",
+   "as_of": "2026-10-31",
+   "before": 4983,
+   "after": 5352,
+   "new": 371,
+   "changed": 3,
+   "gone": 2,
+   "credits_changed": 838,
+   "reasons": []
+  }
+ ]
+}

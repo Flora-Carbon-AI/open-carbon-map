@@ -18,7 +18,7 @@ Forests, mangroves, cookstoves, biochar, direct air capture: search them, filter
 
 <br>
 
-<a href="https://map.floracarbon.ai"><img src="docs/images/hero-light.jpg" alt="Open Carbon Map showing 11,659 carbon project records clustered across the world, with the filter panel on the left" width="100%"></a>
+<a href="https://map.floracarbon.ai"><img src="docs/images/hero-light.jpg" alt="Open Carbon Map showing carbon project records clustered across the world, with the filter panel on the left" width="100%"></a>
 
 </div>
 
@@ -30,9 +30,9 @@ Open Carbon Map puts them in one place. It's free, it's open source, and it only
 
 ## At a glance
 
-| 11,659 | 532 | 7 | 15 |
+| 12,249 | 5,355 | 7 | every 2 weeks |
 | :---: | :---: | :---: | :---: |
-| project records | mapped boundaries | registries | project types |
+| project records | placed by boundary, district or state | registries | checked for newer records |
 
 Records come from Verra, Gold Standard, Climate Action Reserve, ACR, Cercarbono, Isometric and ART TREES. Mapped projects show their real boundary polygon, not just a pin, and every project links to its registry page and documents. Project types match Flora's Carbon Intel directory.
 
@@ -63,8 +63,11 @@ Records come from Verra, Gold Standard, Climate Action Reserve, ACR, Cercarbono,
 | Precision | Shown as | Source |
 | --- | --- | --- |
 | `derived_boundary` | A point at the boundary's centre, and the boundary polygon from zoom 3 | Karnik et al. 2024 (Renoster) |
-| `country_only` | Counted in a circle at the country's centre | OffsetsDB country + Natural Earth |
-| `none` | Listed in search, not drawn | OffsetsDB |
+| `region_text` | Counted in a circle on its state or province once you zoom in | The state column, place, title or description of the project's own record, matched to Natural Earth's states and GeoNames' districts of India |
+| `country_only` | Counted in a circle at the country's centre | The record's country + Natural Earth |
+| `none` | Listed in search, not drawn | |
+
+A state is never guessed. Where Verra's own export also gives a state, the state we read from the project's title agrees with it 98 times in 100.
 
 ## Data sources
 
@@ -72,12 +75,27 @@ Only openly licensed data is published here. Registry exports, including Verra's
 
 | Data | Version | Licence | Used for |
 | --- | --- | --- | --- |
-| [CarbonPlan OffsetsDB](https://carbonplan.org/research/offsets-db) | Export of 2026-06-01 | No copyright claimed by CarbonPlan; see its terms of data access | Project list, registry, type, status, country, credits |
+| [Voluntary Registry Offsets Database](https://gspp.berkeley.edu/berkeley-carbon-trading-project/offsets-database), Berkeley Carbon Trading Project, UC Berkeley | v2026-10, records to 31 October 2026 | CC BY 4.0 | Projects of Verra, Gold Standard, Climate Action Reserve, ACR, ART TREES and Isometric |
+| [CarbonPlan OffsetsDB](https://carbonplan.org/research/offsets-db) | Export of 1 June 2026 (its updates are paused) | No copyright claimed by CarbonPlan; see its terms of data access | Cercarbono's projects only |
 | [Karnik et al. 2024, nature-based project boundaries (Renoster)](https://doi.org/10.5281/zenodo.11459391) | 2024 release | CC BY 4.0 | Boundaries and their centres |
-| [Natural Earth admin-0 countries](https://www.naturalearthdata.com/) | 1:50m | Public domain | Country centres |
+| [Natural Earth admin-0 countries](https://www.naturalearthdata.com/) | 1:50m | Public domain | Country and state names and centres |
+| [GeoNames](https://www.geonames.org/) | December 2026 | CC BY 4.0 | Districts of India |
 | [OpenFreeMap](https://openfreemap.org) Positron and Dark, © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) | Live tiles | ODbL | Basemap |
 
-Credits are also shown on the map, under **Data & sources**.
+Credits and the date each registry's records run to are also shown on the map, under **Data & sources**.
+
+> Quartson, P., Haya, B. K., Bernard, T., Abayo, A., Rong, X., So, I. S., Elias, M. (2026). *Voluntary Registry Offsets Database v2026-10*. Berkeley Carbon Trading Project, University of California, Berkeley.
+
+### How the records stay fresh
+
+Every second Monday a [GitHub Action](.github/workflows/refresh-data.yml) looks for a newer release of Berkeley's database, which appears about every two months. When there is one, it:
+
+1. reads it, places each project and matches it by its registry id, old id styles included;
+2. compares every registry with the records on the map: new, changed and no longer listed;
+3. holds a registry back when its list looks cut short or damaged (more than 5% of its projects missing, lost countries or developers). The records already on the map stay, and an issue says why;
+4. publishes the rest, and writes what changed to [`data-log/`](data-log).
+
+Every record carries the date its source runs to (`as_of`).
 
 ## Built with
 
@@ -104,23 +122,16 @@ Open http://localhost:3000. Without `NEXT_PUBLIC_BOUNDARIES_URL` the map still s
 | `npm run lint` | Runs ESLint |
 | `npm run typecheck` | Runs the TypeScript compiler without emitting |
 
-### Rebuild the data
+### Refresh the data
 
 ```bash
-python -m venv pipeline/.venv && source pipeline/.venv/bin/activate
 pip install -r pipeline/requirements.txt
-python pipeline/build_projects.py \
-  --offsetsdb projects.parquet \
-  --boundaries project-boundaries.pmtiles \
-  --countries ne_50m_admin_0_countries.geojson \
-  --offsetsdb-date 2026-06-01
+python -m pytest pipeline/tests -q          # the pipeline's tests
+python pipeline/refresh.py --dry-run --force # what a refresh would change; writes nothing
+python pipeline/refresh.py                  # look for a newer release and update public/data
 ```
 
-- `projects.parquet` is the latest OffsetsDB export from CarbonPlan's site.
-- `project-boundaries.pmtiles` is the boundary archive (see below).
-- `ne_50m_admin_0_countries.geojson` is Natural Earth's 1:50m countries.
-
-The script writes `public/data/projects.geojson`.
+`pipeline/build_reference.py` rebuilds the place names and boundary centres in `pipeline/data/`. It's only needed when those sources change.
 
 ### Boundary tiles
 
@@ -139,9 +150,13 @@ src/
   app/              Next.js app: layout, page and the theme (globals.css)
   components/       Map, side panel and the app shell
   lib/projects.ts   Project types, colours and data shapes
-pipeline/           Python scripts that build the project data and boundary tiles
+pipeline/
+  refresh.py        The two-week refresh: read, place, compare, publish or hold back
+  openmap/          Its parts: the source reader, project types, places and the comparison
+  data/             Place names and boundary centres it looks up
+data-log/           What each refresh changed
 public/
-  data/             projects.geojson, the built project data
+  data/             projects.geojson, the project records, and status.json, how fresh they are
   brand/            Flora Carbon AI logo
 docs/images/        Screenshots for this README
 ```
@@ -161,7 +176,9 @@ Found a project in the wrong place, or a broken registry link? [Open an issue](h
 
 ## Roadmap
 
-- [x] Every OffsetsDB project, searchable and filterable
+- [x] Every project of seven registries, searchable and filterable
+- [x] Records that refresh themselves every two weeks
+- [x] Projects shown by state, from their own records
 - [x] Open project boundaries from Karnik et al. 2024
 - [x] Light and dark themes
 - [ ] More registries with locations, such as Puro, Plan Vivo and ICR, where their terms allow

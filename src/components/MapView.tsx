@@ -43,15 +43,22 @@ interface Props {
   precise: PointCollection;
   theme: MapTheme;
   onStatus: (state: MapState) => void;
-  /** One point per country: how many country-only projects pass the filters. */
+  /** One point per country: "count" is every project without a boundary, "rest" those with no state either. */
   countries: PointCollection;
-  /** Boundary polygons to show, by project id, with their type for colour. */
+  /** One point per state or province: how many projects name it. Shown once the map is zoomed in. */
+  regions: PointCollection;
+  /** Boundary polygons to show, by their id in the tiles, with their type for colour. */
   boundaryTypes: Map<string, ProjectType>;
   selectedId: string | null;
   flyTo: FlyTarget | null;
   onPickProject: (id: string) => void;
+  onPickBoundary: (boundaryId: string) => void;
   onPickCountry: (country: string) => void;
+  onPickRegion: (country: string, state: string) => void;
 }
+
+/** From this zoom on, country totals split into states. */
+const REGION_ZOOM = 3.4;
 
 const typeColor: ExpressionSpecification = [
   "match",
@@ -143,31 +150,37 @@ function addLayers(map: MLMap, p: Props) {
     });
   }
 
+  const countLayers = (id: string, source: string, field: string, label: string, range: { minzoom?: number; maxzoom?: number }, quiet = false) => {
+    const filter: ExpressionSpecification = [">", ["get", field], 0];
+    map.addLayer({
+      id: `${id}-circle`,
+      type: "circle",
+      source,
+      ...range,
+      filter,
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["sqrt", ["get", field]], 1, 9, 10, 18, 40, 34],
+        "circle-color": quiet ? (dark ? "#0f1e1e" : "#f5f8f6") : dark ? "#123331" : "#d5efea",
+        "circle-opacity": quiet ? 0.82 : 0.96,
+        "circle-stroke-color": quiet ? (dark ? "#5b7f7a" : "#9db9b3") : dark ? "#4fcbb8" : "#2a988a",
+        "circle-stroke-width": 1.5,
+      },
+    });
+    map.addLayer({
+      id: `${id}-count`,
+      type: "symbol",
+      source,
+      ...range,
+      filter,
+      layout: { "text-field": ["get", label], "text-font": FONT, "text-size": 11, "text-allow-overlap": true },
+      paint: { "text-color": quiet ? (dark ? "#a9c7c1" : "#4c6b67") : dark ? "#e3f3f0" : "#1d3d3e" },
+    });
+  };
   map.addSource("countries", { type: "geojson", data: p.countries });
-  map.addLayer({
-    id: "country-circle",
-    type: "circle",
-    source: "countries",
-    paint: {
-      "circle-radius": ["interpolate", ["linear"], ["sqrt", ["get", "count"]], 1, 9, 10, 18, 40, 34],
-      "circle-color": dark ? "#123331" : "#d5efea",
-      "circle-opacity": 0.96,
-      "circle-stroke-color": dark ? "#4fcbb8" : "#2a988a",
-      "circle-stroke-width": 1.5,
-    },
-  });
-  map.addLayer({
-    id: "country-count",
-    type: "symbol",
-    source: "countries",
-    layout: {
-      "text-field": ["get", "label"],
-      "text-font": FONT,
-      "text-size": 11,
-      "text-allow-overlap": true,
-    },
-    paint: { "text-color": dark ? "#e3f3f0" : "#1d3d3e" },
-  });
+  map.addSource("regions", { type: "geojson", data: p.regions });
+  countLayers("country", "countries", "count", "label", { maxzoom: REGION_ZOOM });
+  countLayers("country-rest", "countries", "rest", "restLabel", { minzoom: REGION_ZOOM }, true);
+  countLayers("region", "regions", "count", "label", { minzoom: REGION_ZOOM });
 
   map.addSource("precise", {
     type: "geojson",
@@ -228,7 +241,7 @@ function addLayers(map: MLMap, p: Props) {
   });
 }
 
-const CLICK_LAYERS = ["precise-point", "precise-cluster", "country-circle", "boundary-fill"];
+const CLICK_LAYERS = ["precise-point", "precise-cluster", "region-circle", "country-circle", "country-rest-circle", "boundary-fill"];
 
 export default function MapView(props: Props) {
   const el = useRef<HTMLDivElement>(null);
@@ -282,7 +295,7 @@ export default function MapView(props: Props) {
       new AttributionControl({
         compact: true,
         customAttribution:
-          'Projects: <a href="https://carbonplan.org/research/offsets-db">CarbonPlan OffsetsDB</a> · Countries: <a href="https://www.naturalearthdata.com/">Natural Earth</a>',
+          'Projects: <a href="https://gspp.berkeley.edu/berkeley-carbon-trading-project/offsets-database">Berkeley Carbon Trading Project, CC BY 4.0</a> · Places: <a href="https://www.naturalearthdata.com/">Natural Earth</a>, <a href="https://www.geonames.org/">GeoNames</a>',
       }),
       "bottom-right",
     );
@@ -330,9 +343,11 @@ export default function MapView(props: Props) {
         const [lng, lat] = (cluster.geometry as GeoJSON.Point).coordinates;
         return map.easeTo({ center: [lng, lat], zoom: zoom ?? map.getZoom() + 2 });
       }
+      const region = byLayer("region-circle");
+      if (region) return latest.current.onPickRegion(String(region.properties.country), String(region.properties.state));
       const boundary = byLayer("boundary-fill");
-      if (boundary) return latest.current.onPickProject(String(boundary.properties.project_id));
-      const country = byLayer("country-circle");
+      if (boundary) return latest.current.onPickBoundary(String(boundary.properties.project_id));
+      const country = byLayer("country-circle") ?? byLayer("country-rest-circle");
       if (country) return latest.current.onPickCountry(String(country.properties.country));
     });
     map.on("mousemove", (e) => {
@@ -356,6 +371,7 @@ export default function MapView(props: Props) {
     const apply = () => {
       map.getSource<GeoJSONSource>("precise")?.setData(props.precise);
       map.getSource<GeoJSONSource>("countries")?.setData(props.countries);
+      map.getSource<GeoJSONSource>("regions")?.setData(props.regions);
       if (map.getLayer("boundary-fill")) {
         const filter = boundaryFilter(props.boundaryTypes);
         map.setFilter("boundary-fill", filter);
@@ -366,7 +382,7 @@ export default function MapView(props: Props) {
       }
     };
     if (ready.current) apply();
-  }, [props.precise, props.countries, props.boundaryTypes]);
+  }, [props.precise, props.countries, props.regions, props.boundaryTypes]);
 
   useEffect(() => {
     const map = mapRef.current;
