@@ -6,41 +6,62 @@ Input: the GeoPackages of Karnik et al. (2024), "A global database of nature-bas
   pip install geopandas pyogrio shapely
   python pipeline/build_outlines.py <folder of .gpkg files> public/data/outlines.geojson
 
-Each project is one MultiPolygon, simplified to about 100 m, holes and specks under about 1 hectare left out. Only the
-projects on the map (pipeline/data/boundary-centres.json) are written.
+Each project is one MultiPolygon, simplified to about 100 m (coarser for very wide projects), without holes or specks
+under about 1 hectare. Only the projects on the map (pipeline/data/boundary-centres.json) are written.
 """
 import json
 import re
 import sys
+import time
 from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import geopandas
+import numpy as np
 import shapely
 from shapely.geometry import mapping
-from shapely.ops import unary_union
 
 ID = re.compile(r"(?:VCS|ACR|CAR|GLD|GS|CCB)\d+$")
-STEP, SPECK, MAX_POINTS = 0.001, 1e-6, 2500           # degrees, square degrees (about 1 ha), corners per project
-
-
-def polygons(shape):
-    parts = getattr(shape, "geoms", [shape])
-    return [p for part in parts for p in (polygons(part) if hasattr(part, "geoms") else [part]) if p.geom_type == "Polygon"]
+STEP, SPECK = 0.001, 1e-6                             # degrees (about 100 m), square degrees (about 1 ha)
+MAX_POINTS, MAX_PARTS = 2500, 4000                    # corners written per project, separate pieces read per project
 
 
 def outline(shapes):
-    pieces = [shapely.make_valid(s).simplify(STEP / 4) for s in shapes if s is not None and not s.is_empty]
-    whole = unary_union([shapely.make_valid(p) for p in pieces])
-    step = STEP
+    """One light shape from everything drawn for a project. The sources hold up to millions of corners, so specks go
+    first and corners are thinned before anything is joined; the wider the project, the coarser the first pass."""
+    parts = shapely.get_parts(shapely.get_parts(np.array([s for s in shapes if s is not None and not s.is_empty])))
+    parts = parts[shapely.get_type_id(parts) == 3]
+    if not len(parts):
+        return shapely.MultiPolygon()
+    size = shapely.area(parts)
+    parts = parts[size > SPECK] if (size > SPECK).any() else parts[[size.argmax()]]
+    parts = parts[np.argsort(-shapely.area(parts))][:MAX_PARTS]
+    west, south, east, north = shapely.total_bounds(parts)
+    step = max(STEP, max(east - west, north - south) / 2000)
     while True:
-        kept = [shapely.Polygon(p.exterior, [h for h in p.interiors if shapely.Polygon(h).area > SPECK * 25])
-                for p in polygons(shapely.make_valid(whole.simplify(step)))]
-        large = sorted((p for p in kept if p.area > SPECK), key=lambda p: -p.area) or sorted(kept, key=lambda p: -p.area)[:1]
-        shape = shapely.make_valid(shapely.set_precision(shapely.MultiPolygon(large), 0.0001))
-        if shapely.get_num_coordinates(shape) <= MAX_POINTS or step > 0.05:
-            return shapely.MultiPolygon(polygons(shape))
-        step *= 1.6
+        rings = shapely.polygons(shapely.get_exterior_ring(parts))
+        thin = shapely.simplify(rings, step, preserve_topology=False)
+        lost = shapely.is_empty(thin) | ~np.isfinite(shapely.area(thin))
+        thin[lost] = shapely.envelope(rings[lost])
+        whole = shapely.union_all(shapely.buffer(thin, 0), grid_size=0.0001)
+        kept = shapely.get_parts(whole)
+        kept = kept[shapely.get_type_id(kept) == 3]
+        solid = shapely.polygons(shapely.get_exterior_ring(kept))
+        large = shapely.area(solid) > SPECK
+        shape = shapely.make_valid(shapely.multipolygons(solid[large] if large.any() else solid))
+        shape = shapely.multipolygons([p for p in shapely.get_parts(shapely.get_parts(shape)) if p.geom_type == "Polygon"])
+        if shapely.get_num_coordinates(shape) <= MAX_POINTS or step > 0.2:
+            return shape
+        step *= 1.7
+
+
+def one(item):
+    pid, shapes = item
+    began = time.time()
+    shape = outline(shapes)
+    corners = int(sum(shapely.get_num_coordinates(s) for s in shapes if s is not None))
+    return pid, shape, corners, time.time() - began
 
 
 def main(folder: str, out: str) -> None:
@@ -56,8 +77,11 @@ def main(folder: str, out: str) -> None:
                 if pid in wanted:
                     found[pid].append(shape)
     features = []
-    for pid in sorted(found):
-        shape = outline(found[pid])
+    with ProcessPoolExecutor() as pool:
+        done = list(pool.map(one, sorted(found.items())))
+    for pid, _, corners, seconds in sorted(done, key=lambda d: -d[3])[:8]:
+        print(f"slowest: {pid} {corners:,} corners, {seconds:.0f} s")
+    for pid, shape, _, _ in done:
         if shape.is_empty:
             print("no area:", pid)
             continue
