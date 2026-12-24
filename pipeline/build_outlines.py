@@ -24,7 +24,20 @@ from shapely.geometry import mapping
 
 ID = re.compile(r"(?:VCS|ACR|CAR|GLD|GS|CCB)\d+$")
 STEP, SPECK = 0.001, 1e-6                             # degrees (about 100 m), square degrees (about 1 ha)
-MAX_POINTS, MAX_PARTS = 2500, 4000                    # corners written per project, separate pieces read per project
+MAX_POINTS, MOST = 2500, 15000                        # corners aimed at per project, and never more than
+MAX_PARTS = 4000                                      # separate pieces read per project
+
+
+def largest(shape):
+    """The biggest pieces that fit in MOST corners; only a project of thousands of plots loses its smallest ones."""
+    pieces = sorted(shapely.get_parts(shape), key=lambda p: -p.area)
+    kept, corners = [], 0
+    for piece in pieces:
+        corners += shapely.get_num_coordinates(piece)
+        if kept and corners > MOST:
+            break
+        kept.append(piece)
+    return shapely.multipolygons(kept)
 
 
 def outline(shapes):
@@ -49,11 +62,17 @@ def outline(shapes):
         kept = kept[shapely.get_type_id(kept) == 3]
         solid = shapely.polygons(shapely.get_exterior_ring(kept))
         large = shapely.area(solid) > SPECK
-        shape = shapely.make_valid(shapely.multipolygons(solid[large] if large.any() else solid))
-        shape = shapely.multipolygons([p for p in shapely.get_parts(shapely.get_parts(shape)) if p.geom_type == "Polygon"])
-        if shapely.get_num_coordinates(shape) <= MAX_POINTS or step > 0.2:
-            return shape
+        # Joined, never "made valid": a filled outline around a smaller one must swallow it, not turn it into a hole.
+        shape = shapely.union_all(solid[large] if large.any() else solid, grid_size=0.0001)
+        shape = shapely.multipolygons([p for p in shapely.get_parts(shape) if p.geom_type == "Polygon"])
+        if shapely.get_num_coordinates(shape) <= MAX_POINTS or step > 0.05:
+            return largest(shape)
         step *= 1.7
+
+
+def rounded(geometry):
+    walk = lambda c: [walk(x) for x in c] if isinstance(c[0], (list, tuple)) else [round(c[0], 4), round(c[1], 4)]  # noqa: E731
+    return {"type": geometry["type"], "coordinates": walk(geometry["coordinates"])}
 
 
 def one(item):
@@ -61,7 +80,8 @@ def one(item):
     began = time.time()
     shape = outline(shapes)
     corners = int(sum(shapely.get_num_coordinates(s) for s in shapes if s is not None))
-    return pid, shape, corners, time.time() - began
+    drawn = sum(s.area for s in shapes if s is not None)
+    return pid, shape, corners, time.time() - began, shape.area / drawn if drawn else 1
 
 
 def main(folder: str, out: str) -> None:
@@ -79,13 +99,15 @@ def main(folder: str, out: str) -> None:
     features = []
     with ProcessPoolExecutor() as pool:
         done = list(pool.map(one, sorted(found.items())))
-    for pid, _, corners, seconds in sorted(done, key=lambda d: -d[3])[:8]:
+    for pid, _, corners, seconds, _ in sorted(done, key=lambda d: -d[3])[:5]:
         print(f"slowest: {pid} {corners:,} corners, {seconds:.0f} s")
-    for pid, shape, _, _ in done:
+    for pid, shape, corners, _, share in sorted(done, key=lambda d: d[4])[:15]:
+        print(f"smallest share of the drawn area kept: {pid} {share:.0%} ({corners:,} corners, now {shapely.get_num_coordinates(shape):,})")
+    for pid, shape, *_ in done:
         if shape.is_empty:
             print("no area:", pid)
             continue
-        features.append({"type": "Feature", "properties": {"id": pid}, "geometry": json.loads(json.dumps(mapping(shape)))})
+        features.append({"type": "Feature", "properties": {"id": pid}, "geometry": rounded(mapping(shape))})
     text = json.dumps({"type": "FeatureCollection", "metadata": {
         "source": "Karnik et al. 2024 (Renoster), CC BY 4.0, https://doi.org/10.5281/zenodo.11459391",
         "note": "Simplified to about 100 m or coarser. For looking up which project covers a place, not for measuring."},
