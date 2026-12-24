@@ -5,29 +5,20 @@ on:
 permissions:
   contents: write
 jobs:
-  refresh:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: pip install -q openpyxl==3.1.5
-      - run: |
-          git checkout -q origin/main -- public/data/projects.geojson
-          rm -f public/data/status.json
-          python pipeline/refresh.py --report r.md || [ $? -eq 3 ]
-          rm -f r.md
-      - run: |
-          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/data data-log; git commit -qm "Project records with yearly credits expected"; git push -q
   boundaries:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 45
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q geopandas==1.1.1 pyogrio shapely
       - run: |
-          curl -s https://zenodo.org/api/records/11459391 | python3 -c "
-          import json,sys
-          d=json.load(sys.stdin); print(d['metadata']['title'], d['metadata'].get('license'))
-          for f in d['files']: print(f['key'], f['size'], f['links']['self'])"
+          mkdir /tmp/gpkg && cd /tmp/gpkg
+          for f in africa north_america asia europe south_america oceania; do curl -sSL -o $f.gpkg "https://zenodo.org/api/records/11459391/files/$f.gpkg/content" & done; wait; ls -la
+          curl -sSL "https://zenodo.org/api/records/11459391/files/carbon_projects_database_index.csv/content" | head -5
+          curl -sSL "https://zenodo.org/api/records/11459391/files/README.txt/content" | head -60
+      - run: python pipeline/build_outlines.py /tmp/gpkg public/data/outlines.geojson
+      - run: |
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data; git commit -qm "Outlines"; git push -q
