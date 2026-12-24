@@ -56,10 +56,11 @@ export const TYPE_COLOR: Record<ProjectType, string> = {
   other: "#a0a4ab",
 };
 
-export type Precision = "derived_boundary" | "country_only" | "none";
+export type Precision = "derived_boundary" | "region_text" | "country_only" | "none";
 
 export const PRECISION_LABEL: Record<Precision, string> = {
   derived_boundary: "Mapped boundary (Renoster, CC BY 4.0). Point shows its centre.",
+  region_text: "Known by state or district, from the project's own record. Drawn at that area's centre, not the exact site.",
   country_only: "Country only. This record contributes to a country count, not a project location.",
   none: "No location in open data.",
 };
@@ -73,12 +74,21 @@ export interface ProjectProps {
   status?: string;
   country?: string;
   iso2?: string;
+  /** One or more states, comma separated, when the record names them. */
+  state?: string;
+  district?: string;
   developer?: string;
+  methodology?: string;
   issued?: number;
   retired?: number;
   url?: string;
   listed?: string;
+  registered?: string;
   precision: Precision;
+  /** The project's id in the boundary tiles, which keep the older id style (GLD123, ACR425). */
+  boundary_id?: string;
+  /** The date this record's source runs to. */
+  as_of?: string;
 }
 
 export interface ProjectFeature {
@@ -90,9 +100,15 @@ export interface ProjectFeature {
 export interface ProjectsData {
   type: "FeatureCollection";
   metadata: {
-    offsetsdb_date: string;
+    release: string;
+    data_through: string;
+    citation: string;
+    as_of: Record<string, string>;
+    /** Where each country's circle sits. */
+    country_centres: Record<string, [number, number]>;
     projects: number;
     with_boundary: number;
+    with_region: number;
     country_only: number;
     unplaced: number;
     types: Record<string, number>;
@@ -112,13 +128,22 @@ export function matches(p: ProjectProps, f: Filters): boolean {
   if (!f.registries.has(p.registry)) return false;
   const q = f.query.trim().toLowerCase();
   if (!q) return true;
-  return (
-    p.name.toLowerCase().includes(q) ||
-    p.id.toLowerCase().includes(q) ||
-    (p.country ?? "").toLowerCase().includes(q) ||
-    (p.developer ?? "").toLowerCase().includes(q)
-  );
+  // "vcs 3668", "GLD13193" and "ACR425" find VCS3668, GS13193 and ACR0425.
+  const id = q.match(/^([a-z]+)[\s-]*0*(\d+)$/);
+  if (id && sameId(p.id, id[1] === "gld" ? "gs" : id[1], id[2])) return true;
+  return [p.name, p.id, p.country, p.state, p.district, p.developer].some((v) => v?.toLowerCase().includes(q));
 }
+
+function sameId(id: string, prefix: string, digits: string): boolean {
+  const own = id.toLowerCase().match(/^([a-z]+)0*(\d+)$/);
+  return own?.[1] === prefix && own[2] === digits;
+}
+
+/** "2026-10-31" -> "Oct 31, 2026", in the same words for every reader. */
+export const day = (iso: string | undefined) =>
+  iso
+    ? new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`))
+    : undefined;
 
 const nf = new Intl.NumberFormat("en");
 export const fmt = (n: number | undefined) => (n == null ? "–" : nf.format(Math.round(n)));

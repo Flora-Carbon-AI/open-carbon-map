@@ -27,6 +27,8 @@ def countries(path: Path) -> list[dict]:
     out = []
     for f in json.loads(path.read_text(encoding="utf-8"))["features"]:
         p = f["properties"]
+        if p["ADMIN"] in ("Ashmore and Cartier Islands", "Indian Ocean Territories"):
+            continue                    # Natural Earth gives them Australia's code
         names = {p.get(k) for k in ("ADMIN", "NAME", "NAME_LONG", "FORMAL_EN", "NAME_EN", "BRK_NAME")}
         out.append({
             "iso2": clean(p.get("ISO_A2_EH")) or clean(p.get("ISO_A2")), "name": p["ADMIN"],

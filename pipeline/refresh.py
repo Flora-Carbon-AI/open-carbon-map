@@ -129,7 +129,7 @@ def build(book: vrod.Workbook, current: dict, places: Gazetteer, centres: dict) 
     return sorted(features, key=sort_key), changes
 
 
-def metadata(features: list[dict], changes: list[RegistryChange], book: vrod.Workbook) -> dict:
+def metadata(features: list[dict], changes: list[RegistryChange], book: vrod.Workbook, places: Gazetteer) -> dict:
     props = [f["properties"] for f in features]
     precision = Counter(p["precision"] for p in props)
     return {
@@ -140,7 +140,13 @@ def metadata(features: list[dict], changes: list[RegistryChange], book: vrod.Wor
         "types": dict(Counter(p["type"] for p in props).most_common()),
         "registries": dict(Counter(p["registry"] for p in props).most_common()),
         "as_of": {c.registry: c.as_of for c in changes},
+        "country_centres": country_centres(props, places),
     }
+
+
+def country_centres(props: list[dict], places: Gazetteer) -> dict[str, list[float]]:
+    found = {p["country"]: places.country(p["country"]) for p in props if p.get("country")}
+    return {name: [c["lon"], c["lat"]] for name, c in sorted(found.items()) if c}
 
 
 def write_json(path: Path, data, indent: int | None = None) -> None:
@@ -174,15 +180,16 @@ def run(args: argparse.Namespace) -> int:
         raise vrod.SourceError(f"the workbook's data ends {book.data_through}, before the map's {held_date}")
 
     centres = boundary_index(json.loads((DATA / "boundary-centres.json").read_text(encoding="utf-8")))
-    features, changes = build(book, current, Gazetteer(), centres)
-    meta = metadata(features, changes, book)
+    places = Gazetteer()
+    features, changes = build(book, current, places, centres)
+    meta = metadata(features, changes, book, places)
     unknown_types = Counter(r["source_type"] for r in book.records if not project_type(r["source_type"])[1])
     markdown = report_markdown(changes, today, release.name, have)
     if unknown_types:
         markdown += "\nProject types to add to `openmap/types.py`: " + ", ".join(map(str, unknown_types)) + "\n"
     held = [c for c in changes if c.decision == "held"]
     print(markdown[:6000])
-    print(json.dumps(meta, indent=1, ensure_ascii=False))
+    print(json.dumps({k: v for k, v in meta.items() if k != "country_centres"}, indent=1, ensure_ascii=False))
     if args.report:
         args.report.write_text(markdown, encoding="utf-8")
     if args.dry_run:

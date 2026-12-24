@@ -175,9 +175,14 @@ def read_rows(rows) -> list[dict]:
 
 
 def read_workbook(path: Path, release: str) -> Workbook:
+    import zipfile
+
     import openpyxl
 
-    book = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    try:
+        book = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    except (zipfile.BadZipFile, KeyError, ValueError) as error:
+        raise SourceError(f"the workbook cannot be opened ({type(error).__name__})") from None
     if SHEET not in book.sheetnames or "READ FIRST" not in book.sheetnames:
         raise SourceError(f"the workbook has no {SHEET} or READ FIRST sheet")
     through = data_through(book["READ FIRST"].iter_rows(max_col=3, values_only=True))
