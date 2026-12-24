@@ -6,7 +6,7 @@ Input: the GeoPackages of Karnik et al. (2024), "A global database of nature-bas
   pip install geopandas pyogrio shapely
   python pipeline/build_outlines.py <folder of .gpkg files> public/data/outlines.geojson
 
-Each project is one MultiPolygon, simplified to about 100 m (coarser for very wide projects), without holes or specks
+Each project is one MultiPolygon, simplified to about 100 m (coarser when that leaves too many corners), without holes or specks
 under about 1 hectare. Only the projects on the map (pipeline/data/boundary-centres.json) are written.
 """
 import json
@@ -42,7 +42,7 @@ def largest(shape):
 
 def outline(shapes):
     """One light shape from everything drawn for a project. The sources hold up to millions of corners, so specks go
-    first and corners are thinned before anything is joined; the wider the project, the coarser the first pass."""
+    first and corners are thinned before anything is joined. A plot too small for the step becomes a plain rectangle."""
     parts = shapely.get_parts(shapely.get_parts(np.array([s for s in shapes if s is not None and not s.is_empty])))
     parts = parts[shapely.get_type_id(parts) == 3]
     if not len(parts):
@@ -50,13 +50,12 @@ def outline(shapes):
     size = shapely.area(parts)
     parts = parts[size > SPECK] if (size > SPECK).any() else parts[[size.argmax()]]
     parts = parts[np.argsort(-shapely.area(parts))][:MAX_PARTS]
-    west, south, east, north = shapely.total_bounds(parts)
-    step = max(STEP, max(east - west, north - south) / 2000)
+    step = STEP
     while True:
         rings = shapely.polygons(shapely.get_exterior_ring(parts))
         thin = shapely.simplify(rings, step, preserve_topology=False)
-        lost = shapely.is_empty(thin) | ~np.isfinite(shapely.area(thin))
-        thin[lost] = shapely.envelope(rings[lost])
+        lost = shapely.is_empty(thin) | ~(shapely.area(thin) > 0.7 * shapely.area(rings))     # a small plot flattened
+        thin[lost] = shapely.minimum_rotated_rectangle(rings[lost])
         whole = shapely.union_all(shapely.buffer(thin, 0), grid_size=0.0001)
         kept = shapely.get_parts(whole)
         kept = kept[shapely.get_type_id(kept) == 3]
