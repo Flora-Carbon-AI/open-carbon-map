@@ -7,7 +7,9 @@ Input: the GeoPackages of Karnik et al. (2024), "A global database of nature-bas
   python pipeline/build_outlines.py <folder of .gpkg files> public/data/outlines.geojson
 
 Each project is one MultiPolygon, simplified to about 100 m (coarser when that leaves too many corners), without holes or specks
-under about 1 hectare. Only the projects on the map (pipeline/data/boundary-centres.json) are written.
+under about 1 hectare. Only the projects on the map (pipeline/data/boundary-centres.json) are written, and only when the
+light shape still covers about the same area as the drawn one: a project of thousands of tiny plots, or one that is mostly
+hole, gets no outline here rather than a wrong one. The map's own tiles still show it as drawn.
 """
 import json
 import re
@@ -25,6 +27,7 @@ from shapely.geometry import mapping
 ID = re.compile(r"(?:VCS|ACR|CAR|GLD|GS|CCB)\d+$")
 STEP, SPECK = 0.001, 1e-6                             # degrees (about 100 m), square degrees (about 1 ha)
 MAX_POINTS, MOST = 2500, 15000                        # corners aimed at per project, and never more than
+LEAST, WIDEST = 0.7, 1.5                              # area of the light shape against the drawn one
 MAX_PARTS = 4000                                      # separate pieces read per project
 
 
@@ -74,12 +77,19 @@ def rounded(geometry):
     return {"type": geometry["type"], "coordinates": walk(geometry["coordinates"])}
 
 
+def tidy(shape):
+    """The shape as it will be written; rounding can make a corner cross its neighbour."""
+    written = shapely.geometry.shape(rounded(mapping(shape)))
+    return written if written.is_valid else shapely.multipolygons(
+        [p for p in shapely.get_parts(shapely.buffer(written, 0)) if p.geom_type == "Polygon"])
+
+
 def one(item):
     pid, shapes = item
     began = time.time()
     shape = outline(shapes)
     corners = int(sum(shapely.get_num_coordinates(s) for s in shapes if s is not None))
-    drawn = sum(s.area for s in shapes if s is not None)
+    drawn = abs(sum(s.area for s in shapes if s is not None))           # some files draw their corners the other way round
     return pid, shape, corners, time.time() - began, shape.area / drawn if drawn else 1
 
 
@@ -102,11 +112,11 @@ def main(folder: str, out: str) -> None:
         print(f"slowest: {pid} {corners:,} corners, {seconds:.0f} s")
     for pid, shape, corners, _, share in sorted(done, key=lambda d: d[4])[:15]:
         print(f"smallest share of the drawn area kept: {pid} {share:.0%} ({corners:,} corners, now {shapely.get_num_coordinates(shape):,})")
-    for pid, shape, *_ in done:
-        if shape.is_empty:
-            print("no area:", pid)
+    for pid, shape, _, _, share in done:
+        if shape.is_empty or not LEAST <= share <= WIDEST:
+            print(f"left out: {pid}, {share:.0%} of the drawn area")
             continue
-        features.append({"type": "Feature", "properties": {"id": pid}, "geometry": rounded(mapping(shape))})
+        features.append({"type": "Feature", "properties": {"id": pid}, "geometry": rounded(mapping(tidy(shape)))})
     text = json.dumps({"type": "FeatureCollection", "metadata": {
         "source": "Karnik et al. 2024 (Renoster), CC BY 4.0, https://doi.org/10.5281/zenodo.11459391",
         "note": "Simplified to about 100 m or coarser. For looking up which project covers a place, not for measuring."},
