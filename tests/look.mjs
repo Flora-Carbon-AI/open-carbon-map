@@ -20,7 +20,7 @@ async function open(name, options, dark = false) {
   await page.waitForTimeout(4000);
   return page;
 }
-const shot = (page, name) => page.screenshot({ path: `${out}/${name}.jpg`, type: "jpeg", quality: 70 });
+const shot = (page, name) => page.screenshot({ path: `${out}/${name}.png` });
 
 /** Zoom on a spot of the world view, given as a share of the map's width and height. */
 async function zoomAt(page, x, y, steps) {
