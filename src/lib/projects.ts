@@ -131,7 +131,9 @@ export function matches(p: ProjectProps, f: Filters): boolean {
   // "vcs 3668", "GLD13193" and "ACR425" find VCS3668, GS13193 and ACR0425.
   const id = q.match(/^([a-z]+)[\s-]*0*(\d+)$/);
   if (id && sameId(p.id, id[1] === "gld" ? "gs" : id[1], id[2])) return true;
-  return [p.name, p.id, p.country, p.state, p.district, p.developer].some((v) => v?.toLowerCase().includes(q));
+  // Every word has to be there, in any field: "solar Rajasthan" finds solar projects whose record names Rajasthan.
+  const own = [p.name, p.id, p.country, p.state, p.district, p.developer].filter(Boolean).join(" ").toLowerCase();
+  return q.split(/[\s,]+/).every((word) => own.includes(word));
 }
 
 function sameId(id: string, prefix: string, digits: string): boolean {
