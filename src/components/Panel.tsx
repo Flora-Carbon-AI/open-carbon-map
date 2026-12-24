@@ -124,6 +124,7 @@ function ProjectDetail({ f, onBack, backLabel }: { f: ProjectFeature; onBack: ()
         <Field label="Status" value={p.status ? p.status[0].toUpperCase() + p.status.slice(1) : null} />
         <Field label="Credits issued" value={fmt(p.issued)} />
         <Field label="Credits retired" value={fmt(p.retired)} />
+        {p.yearly && <Field label="Expected a year" value={`${fmt(p.yearly)} t`} />}
         <Field label="Developer" value={p.developer} />
         <Field label={p.registered ? "Registered" : "Listed"} value={day(p.registered ?? p.listed)} />
         <div className="col-span-2">

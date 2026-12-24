@@ -74,6 +74,7 @@ class Place:
     district: str | None = None
     basis: str | None = None                     # "state column", "place column", "title" or "description"
     point: tuple[float, float] | None = None     # centre of the district or of the only state named
+    districts: tuple[str, ...] = ()              # every district named (India), also when there are several
 
 
 class Gazetteer:
@@ -201,5 +202,5 @@ class Gazetteer:
             district = districts[0] if len(districts) == 1 and len(states) == 1 else None
             spot = district or (states[0] if len(states) == 1 else None)
             return Place(tuple(s["name"] for s in states), district["name"] if district else None, basis,
-                         (spot["lon"], spot["lat"]) if spot else None)
+                         (spot["lon"], spot["lat"]) if spot else None, tuple(d["name"] for d in districts))
         return Place()

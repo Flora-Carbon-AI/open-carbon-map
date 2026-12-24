@@ -53,6 +53,7 @@ def to_feature(record: dict, places: Gazetteer, centres: dict[str, tuple[str, li
         "source_type": record["source_type"], "methodology": clip(record["methodology"]), "status": record["status"],
         "country": country["name"] if country else record["country"], "iso2": country["iso2"] if country else None,
         "developer": clip(record["developer"]), "issued": record["issued"], "retired": record["retired"],
+        "yearly": record.get("yearly"),
         "url": record["url"], "listed": record["listed"], "registered": record["registered"],
     }
     where = places.place(country["iso2"] if country else None, record["state"], record["site"], record["name"],

@@ -81,6 +81,8 @@ export interface ProjectProps {
   methodology?: string;
   issued?: number;
   retired?: number;
+  /** Tonnes the developer expects to cut or remove in a year, as the registry lists it. */
+  yearly?: number;
   url?: string;
   listed?: string;
   registered?: string;

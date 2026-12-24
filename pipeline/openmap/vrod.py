@@ -37,7 +37,7 @@ COLUMNS = {
     "scope": "scope", "source_type": "type", "methodology": "methodology / protocol", "country": "country",
     "state": "state", "site": "project site location", "developer": "project developer",
     "issued": "total credits issued", "retired": "total credits retired", "listed": "project listed",
-    "registered": "project registered", "url": "registry documents", "description": "project description",
+    "registered": "project registered", "yearly": "estimated annual emission reductions", "url": "registry documents", "description": "project description",
 }
 REQUIRED = ("id", "name", "registry", "status", "source_type", "country", "developer", "issued", "retired", "url")
 BLANK = {"", "none", "not provided", "n/a", "na", "-", "unknown"}
@@ -166,7 +166,8 @@ def read_rows(rows) -> list[dict]:
         record.update(
             id=pid, registry=REGISTRIES[code], issued=_number(cell(row, "issued")),
             retired=_number(cell(row, "retired")), listed=_date(cell(row, "listed")),
-            registered=_date(cell(row, "registered")), url=_web(cell(row, "url")),
+            registered=_date(cell(row, "registered")),
+            yearly=_number(cell(row, "yearly")) or None, url=_web(cell(row, "url")),
         )
         records.append(record)
     if unknown:
