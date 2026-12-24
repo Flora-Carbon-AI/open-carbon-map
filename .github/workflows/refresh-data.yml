@@ -2,26 +2,19 @@ name: Refresh project data
 on:
   push:
     branches: [data/two-week-refresh]
+    paths: ["pipeline/**", ".github/workflows/refresh-data.yml"]
 permissions:
   contents: write
 jobs:
-  reference:
+  refresh:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -q mapbox-vector-tile pmtiles
+      - run: pip install -q openpyxl==3.1.5
+      - run: python pipeline/refresh.py --report "$GITHUB_STEP_SUMMARY" || [ $? -eq 3 ]
       - run: |
-          mkdir work && cd work
-          curl -fsSL --retry 3 -o c.geojson https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_countries.geojson &
-          curl -fsSL --retry 3 -o s.geojson https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_1_states_provinces.geojson &
-          (curl -fsSL --retry 3 -o in.zip https://download.geonames.org/export/dump/IN.zip && unzip -q in.zip IN.txt) &
-          curl -fsSL --retry 3 -o b.pmtiles https://carbonplan-offsets-db.s3.us-west-2.amazonaws.com/miscellaneous/project-boundaries.pmtiles &
-          wait; ls -la
-      - run: python pipeline/build_reference.py --countries work/c.geojson --states work/s.geojson --india work/IN.txt --boundaries work/b.pmtiles
-      - run: |
-          rm -rf work
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add pipeline/data; git commit -qm "Reference places and boundary centres"; git push; ls -la pipeline/data
+          git add public/data data-log; git commit -qm "Project records: refresh from Berkeley's open database"; git push; ls -la public/data data-log
