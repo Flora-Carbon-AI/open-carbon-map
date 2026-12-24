@@ -1,0 +1,33 @@
+name: Temporary data run
+on:
+  push:
+    branches: [tmp/data]
+permissions:
+  contents: write
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q openpyxl==3.1.5
+      - run: |
+          git checkout -q origin/main -- public/data/projects.geojson
+          rm -f public/data/status.json
+          python pipeline/refresh.py --report r.md || [ $? -eq 3 ]
+          rm -f r.md
+      - run: |
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data data-log; git commit -qm "Project records with yearly credits expected"; git push -q
+  boundaries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          curl -s https://zenodo.org/api/records/11459391 | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin); print(d['metadata']['title'], d['metadata'].get('license'))
+          for f in d['files']: print(f['key'], f['size'], f['links']['self'])"
